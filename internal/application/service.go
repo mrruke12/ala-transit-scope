@@ -65,7 +65,13 @@ type Status struct {
 	Error                 string
 }
 
+type Parameters struct {
+	Settings config.UserConfig
+	Request  analysis.Request
+}
+
 type job struct {
+	parameters Parameters
 	status     Status
 	done       chan struct{}
 	cancel     context.CancelFunc
@@ -190,12 +196,29 @@ func (s *Service) Start(ctx context.Context, request analysis.Request) (ID, erro
 	workCtx, cancel := context.WithCancel(ctx)
 	s.latest++
 	j := &job{
-		status: Status{ID: s.latest, Revision: s.revision, State: Running, Stage: "preparing", StartedAt: time.Now()},
-		done:   make(chan struct{}), cancel: cancel,
+		parameters: Parameters{Settings: s.user, Request: request},
+		status:     Status{ID: s.latest, Revision: s.revision, State: Running, Stage: "preparing", StartedAt: time.Now()},
+		done:       make(chan struct{}), cancel: cancel,
 	}
 	s.jobs[s.latest], s.active = j, j
 	go s.run(workCtx, j, c, request)
 	return s.latest, nil
+}
+
+func (s *Service) Parameters(id ID) (Parameters, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[id]
+	if j == nil {
+		return Parameters{}, ErrUnknown
+	}
+	p := j.parameters
+	p.Request.Targets = slices.Clone(p.Request.Targets)
+	if p.Request.Area != nil {
+		area := *p.Request.Area
+		p.Request.Area = &area
+	}
+	return p, nil
 }
 
 func (s *Service) Status(id ID) (Status, error) {

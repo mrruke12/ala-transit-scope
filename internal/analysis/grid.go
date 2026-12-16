@@ -9,8 +9,8 @@ import (
 	"github.com/mrruke12/ala-transit-scope/internal/geo"
 )
 
-// maxGridCells bounds per-analysis allocation before any result arrays are built.
-const maxGridCells = 1_000_000
+// MaxGridCells bounds per-analysis allocation before any result arrays are built.
+const MaxGridCells = 1_000_000
 
 type Grid struct {
 	projection geo.Projection
@@ -39,7 +39,7 @@ func BuildGrid(projection geo.Projection, area geo.Bounds, cellSizeMeters float6
 	if maxCells < 0 {
 		return Grid{}, errors.New("maximum cell count must be nonnegative")
 	}
-	limit := maxGridCells
+	limit := MaxGridCells
 	if maxCells > 0 {
 		limit = min(limit, maxCells)
 	}

@@ -20,6 +20,8 @@ const (
 var scenarios = [scenarioCount]graph.Scenario{graph.Optimistic, graph.Pessimistic}
 
 type Target struct {
+	ID     string
+	Name   string
 	Point  geo.GeoPoint
 	Weight float64
 }
@@ -27,6 +29,7 @@ type Target struct {
 // A nil Area uses padded coverage. Zero CellSizeMeters uses the default size,
 // zero MaxCells uses the engine ceiling, and empty Aggregation selects Mean.
 type Request struct {
+	ViewRevision   string
 	Area           *geo.Bounds
 	Targets        []Target
 	CellSizeMeters float64
