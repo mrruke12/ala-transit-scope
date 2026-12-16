@@ -50,8 +50,9 @@ type Comparison struct {
 
 // Plan runs two independent searches for a pair of coordinates.
 func (e *Engine) Plan(ctx context.Context, origin, target geo.GeoPoint) (Comparison, error) {
-	if !origin.Valid() {
-		return Comparison{}, errors.New("invalid trip origin")
+	connection, err := e.ConnectOrigin(ctx, origin)
+	if err != nil {
+		return Comparison{}, err
 	}
 	var trips [2]Trip
 	for _, scenario := range [...]graph.Scenario{graph.Optimistic, graph.Pessimistic} {
@@ -59,7 +60,7 @@ func (e *Engine) Plan(ctx context.Context, origin, target geo.GeoPoint) (Compari
 		if err != nil {
 			return Comparison{}, err
 		}
-		candidate, err := table.BestOrigin(ctx, origin)
+		candidate, err := table.BestConnectedOrigin(connection)
 		if err != nil {
 			return Comparison{}, err
 		}
@@ -180,27 +181,60 @@ func (c Candidate) Time() (float64, bool) {
 	return c.seconds, c.mode != unreachable
 }
 
-// BestOrigin compares direct walking and the approach through every physical
-// stop in range. On a tie, direct walking or the lowest stop index wins.
-func (t *Table) BestOrigin(ctx context.Context, origin geo.GeoPoint) (Candidate, error) {
+// Origin contains the reusable connection between a point and the physical
+// stops in its walking radius.
+type Origin struct {
+	engine *Engine
+	point  geo.GeoPoint
+	stops  []spatial.StopDistance
+}
+
+func (e *Engine) ConnectOrigin(ctx context.Context, point geo.GeoPoint) (Origin, error) {
 	if err := ctx.Err(); err != nil {
-		return Candidate{}, err
+		return Origin{}, err
 	}
-	if !origin.Valid() {
-		return Candidate{}, errors.New("invalid trip origin")
+	if !point.Valid() {
+		return Origin{}, errors.New("invalid trip origin")
 	}
-	e := t.engine
-	limit := e.config.MaxTripSeconds
-	best := Candidate{table: t, origin: origin}
-	meters := geo.Distance(origin, t.target)
-	if seconds := e.config.WalkingSeconds(meters); seconds <= limit {
-		best.mode, best.seconds, best.accessMeters = directWalk, seconds, meters
+	stops, err := e.index.WithinRadius(point, e.config.AccessRadiusMeters)
+	if err != nil {
+		return Origin{}, err
 	}
-	stops, err := e.index.WithinRadius(origin, e.config.AccessRadiusMeters)
+	if err := ctx.Err(); err != nil {
+		return Origin{}, err
+	}
+	return Origin{engine: e, point: point, stops: stops}, nil
+}
+
+func (t *Table) BestOrigin(ctx context.Context, point geo.GeoPoint) (Candidate, error) {
+	origin, err := t.engine.ConnectOrigin(ctx, point)
 	if err != nil {
 		return Candidate{}, err
 	}
-	for _, stop := range stops {
+	best, err := t.BestConnectedOrigin(origin)
+	if err != nil {
+		return Candidate{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Candidate{}, err
+	}
+	return best, nil
+}
+
+// BestConnectedOrigin compares direct walking and the approach through every
+// attached stop. On a tie, direct walking or the lowest stop index wins.
+func (t *Table) BestConnectedOrigin(origin Origin) (Candidate, error) {
+	if origin.engine != t.engine {
+		return Candidate{}, errors.New("origin connection belongs to a different routing engine")
+	}
+	e := t.engine
+	limit := e.config.MaxTripSeconds
+	best := Candidate{table: t, origin: origin.point}
+	meters := geo.Distance(origin.point, t.target)
+	if seconds := e.config.WalkingSeconds(meters); seconds <= limit {
+		best.mode, best.seconds, best.accessMeters = directWalk, seconds, meters
+	}
+	for _, stop := range origin.stops {
 		node := graph.NodeID(stop.StopIndex)
 		tail, ok := t.TimeFromNode(node)
 		if !ok {
@@ -210,9 +244,6 @@ func (t *Table) BestOrigin(ctx context.Context, origin geo.GeoPoint) (Candidate,
 		if seconds <= limit && (best.mode == unreachable || seconds < best.seconds) {
 			best.mode, best.stop, best.accessMeters, best.seconds = viaStop, node, stop.Meters, seconds
 		}
-	}
-	if err := ctx.Err(); err != nil {
-		return Candidate{}, err
 	}
 	return best, nil
 }
