@@ -100,5 +100,15 @@ func (u UserConfig) Validate() (Config, error) {
 	return c, nil
 }
 
+// WalkingSeconds uses the same cost for a physical transfer and a virtual walk.
+// meters is the unadjusted geographic distance.
+func (c Config) WalkingSeconds(meters float64) float64 {
+	rate := c.WalkingFactor / c.WalkMPS
+	if math.IsInf(rate, 1) {
+		return (meters / c.WalkMPS) * c.WalkingFactor
+	}
+	return meters * rate
+}
+
 func positive(v float64) bool    { return v > 0 && !math.IsInf(v, 0) }
 func nonnegative(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }

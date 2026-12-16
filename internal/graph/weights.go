@@ -3,7 +3,6 @@ package graph
 import (
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/mrruke12/ala-transit-scope/internal/config"
 	"github.com/mrruke12/ala-transit-scope/internal/dataset"
@@ -46,7 +45,6 @@ func (g *Graph) NewWeights(c config.Config) (*Weights, error) {
 	w := &Weights{
 		graph: g, base: make([]float64, len(g.edges)), waits: [2]float64{c.MinWaitSeconds, c.MaxWaitSeconds},
 	}
-	walkRate := c.WalkingFactor / c.WalkMPS
 	for id, edge := range g.edges {
 		var seconds float64
 		switch edge.Kind {
@@ -54,11 +52,7 @@ func (g *Graph) NewWeights(c config.Config) (*Weights, error) {
 			v := g.visits[edge.From-NodeID(len(g.stops))]
 			seconds = edge.Meters / speeds[g.directions[v.direction].routeType]
 		case Walk:
-			if math.IsInf(walkRate, 1) {
-				seconds = (edge.Meters / c.WalkMPS) * c.WalkingFactor
-			} else {
-				seconds = edge.Meters * walkRate
-			}
+			seconds = c.WalkingSeconds(edge.Meters)
 		}
 		if !finiteNonnegative(seconds) {
 			return nil, fmt.Errorf("edge %d has a non-finite or negative duration", id)
