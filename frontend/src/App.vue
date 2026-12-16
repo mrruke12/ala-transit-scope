@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { desktop } from '../wailsjs/go/models'
 import { GetMetadata, GetConfig, UpdateConfig, GetDefaultConfig, StartAnalysis, GetAnalysisStatus, GetAnalysisResult, CancelAnalysis, ReleaseAnalysis } from '../wailsjs/go/desktop/Bridge'
 import { EventsOn } from '../wailsjs/runtime/runtime'
+import AccessibilityControls from './AccessibilityControls.vue'
 import { useTargets } from './targets'
 
 const selection = useTargets()
@@ -162,7 +163,7 @@ onBeforeUnmount(() => { alive=false; if(saveTimer) clearTimeout(saveTimer); clea
      </details>
      <button class="text-button" type="button" @click="defaults">Восстановить настройки</button>
     </section>
-   </form>
+   <AccessibilityControls :result="result" :overlay="selection.overlay" :stale="stale" @inspect="value => selection.selecting.value = !value" />`n   </form>
    <footer class="panel-footer">
     <div v-if="status" aria-live="polite">
      <div class="progress-heading"><strong>{{stageLabels[status.stage] ?? stageLabels[status.state] ?? status.stage}}</strong><span>{{(status.elapsedMilliseconds/1000).toFixed(1)}} s</span></div>
