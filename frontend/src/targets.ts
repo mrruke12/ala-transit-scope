@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { drawTrips } from './routes-map'
 import { AccessibilityLayer } from './accessibility'
 import { desktop } from '../wailsjs/go/models'
 
@@ -9,8 +10,23 @@ export function useTargets() {
   const area = ref<desktop.Bounds>()
   const overlay = new AccessibilityLayer()
   const selecting = ref(true)
+  const choosingOrigin = ref(false)
+  const origin = ref<desktop.Point>()
+  const routeGroup = L.layerGroup()
+  let originMarker: L.Marker | undefined
   let map: L.Map
   const markers: L.Marker[] = []
+  function setOrigin(point: desktop.Point) {
+    origin.value = point
+    originMarker?.remove()
+    originMarker = L.marker([point.lat, point.lon], {
+      draggable:true, icon:L.divIcon({className:'origin-marker',html:'●',iconSize:[26,26]}),
+    }).addTo(map)
+    originMarker.on('dragend',()=>{
+      const p=originMarker!.getLatLng()
+      setOrigin(new desktop.Point({lat:p.lat,lon:p.lng}))
+    })
+  }
   function render() {
     for (const marker of markers) marker.remove()
     markers.length = 0
@@ -26,17 +42,27 @@ export function useTargets() {
       markers.push(marker)
     })
   }
-  watch(selecting, value => overlay.setInspecting(!value))
+  watch(selecting, value => { overlay.setInspecting(!value && !choosingOrigin.value); if(value) choosingOrigin.value=false })
+  watch(choosingOrigin, value => { if(value) selecting.value=false; overlay.setInspecting(!value && !selecting.value) })
   watch(targets, () => { if (map) render() }, { deep: true })
   return {
-    targets, area, overlay, selecting,
+    targets, area, overlay, selecting, choosingOrigin, origin,
+    drawRoutes(trips: desktop.RouteComparison[], scenario: 'optimistic'|'pessimistic', visible:boolean[]) {
+      drawTrips(routeGroup,trips,scenario,visible)
+    },
+    clearOrigin() { origin.value=undefined;originMarker?.remove();originMarker=undefined;routeGroup.clearLayers() },
     mount(element: HTMLElement) {
       map = L.map(element).setView([43.25, 76.92], 12)
       overlay.addTo(map)
+      routeGroup.addTo(map)
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       }).addTo(map)
       map.on('click', e => {
+        if (choosingOrigin.value) {
+          setOrigin(new desktop.Point({lat:e.latlng.lat,lon:e.latlng.lng}))
+          return
+        }
         if (!selecting.value || targets.value.length >= 3) return
         targets.value.push(new desktop.Target({
           id: crypto.randomUUID(), name: 'Цель ' + (targets.value.length + 1),

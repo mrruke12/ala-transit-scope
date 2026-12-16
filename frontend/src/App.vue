@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { desktop } from '../wailsjs/go/models'
 import { GetMetadata, GetConfig, UpdateConfig, GetDefaultConfig, StartAnalysis, GetAnalysisStatus, GetAnalysisResult, CancelAnalysis, ReleaseAnalysis } from '../wailsjs/go/desktop/Bridge'
 import { EventsOn } from '../wailsjs/runtime/runtime'
+import RouteExplorer from './RouteExplorer.vue'
 import AccessibilityControls from './AccessibilityControls.vue'
 import { useTargets } from './targets'
 
@@ -47,6 +48,7 @@ async function reset() {
    targets.value = []
    area.value = undefined
    result.value = undefined
+   selection.clearOrigin()
    status.value = undefined
    error.value = ''
  } catch(e) { fail(e) }
@@ -83,6 +85,7 @@ async function start() {
    id.value = newID
    status.value = undefined
    result.value = undefined
+   selection.clearOrigin()
    startedRevision.value = snapshot
    await receive(await GetAnalysisStatus(newID))
  } catch(e) { fail(e) } finally { pending.value = false }
@@ -163,7 +166,8 @@ onBeforeUnmount(() => { alive=false; if(saveTimer) clearTimeout(saveTimer); clea
      </details>
      <button class="text-button" type="button" @click="defaults">Восстановить настройки</button>
     </section>
-   <AccessibilityControls :result="result" :overlay="selection.overlay" :stale="stale" @inspect="value => selection.selecting.value = !value" />`n   </form>
+   <AccessibilityControls :result="result" :overlay="selection.overlay" :stale="stale" @inspect="value => selection.selecting.value = !value" />`n   <RouteExplorer :result="result" :stale="stale" :origin="selection.origin.value" @choosing="value=>selection.choosingOrigin.value=value" @display="selection.drawRoutes" />
+   </form>
    <footer class="panel-footer">
     <div v-if="status" aria-live="polite">
      <div class="progress-heading"><strong>{{stageLabels[status.stage] ?? stageLabels[status.state] ?? status.stage}}</strong><span>{{(status.elapsedMilliseconds/1000).toFixed(1)}} s</span></div>
@@ -215,4 +219,5 @@ summary{cursor:pointer;color:#39664c;padding:12px 0;font-size:13px}details{borde
 progress{width:100%;height:7px;accent-color:#337153}.progress-heading{font-size:12px}.footnote{font-size:10px;text-align:center;margin-top:10px}.notice{font-size:12px;color:#99702d}[role=alert]{font-size:12px;color:#ac3f2d}
 .map{flex:1;min-width:0}.goal-marker{border-radius:50%;background:#2d6649;color:white;text-align:center;line-height:28px;font-weight:bold;border:2px solid white;box-shadow:0 2px 8px #102c3b44}
 @media(max-width:700px){aside{width:300px}.panel-header,.panel-footer{padding:14px 16px}.panel-content{padding:0 16px}.field-grid{gap:0 8px}}
+.origin-marker{color:#202d32;background:#fff;border:2px solid #202d32;border-radius:50%;line-height:22px;text-align:center;box-shadow:0 2px 6px #0004}
 </style>
