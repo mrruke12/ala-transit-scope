@@ -43,6 +43,11 @@ func Build(projection geo.Projection, points []geo.GeoPoint) (*Index, error) {
 	return index, nil
 }
 
+// MatchesPoints reports whether ids refer to the supplied points in order.
+func (i *Index) MatchesPoints(points []geo.GeoPoint) bool {
+	return slices.Equal(i.points, points)
+}
+
 func (i *Index) key(point geo.GeoPoint) cell {
 	xy := i.projection.Project(point)
 	return cell{int(math.Floor(xy.X / bucketSizeMeters)), int(math.Floor(xy.Y / bucketSizeMeters))}
