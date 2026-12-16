@@ -9,10 +9,10 @@
 | Пакет | Основной контракт |
 | --- | --- |
 | `dataset` | `Load(routesReader, stopsReader) → Dataset, Diagnostics, error`. Декодирует исходные записи, проверяет ссылки и геометрию и формирует неизменяемый снимок с остановками, направлениями, посещениями и рассчитанными привязками. Диагностика содержит ID и позицию. |
-| `geo` | `Distance(a, b) → метры`, `Project(point) → x,y`, `Unproject(x,y) → GeoPoint`, `LocateStops(line, orderedStops) → []LinePosition`, `SliceLine(line, start, end) → []GeoPoint`. `LinePosition` хранит номер сегмента, долю и накопленные метры. |
-| `spatial` | `Build(stops) → Index`, `WithinRadius(center, meters) → []StopDistance`. Возвращает компактный ID и географическое расстояние до физической остановки. |
+| `geo` | `Distance(a, b) → метры`, `Projection.Project(point) → XY`, `Projection.Unproject(xy) → GeoPoint`, `Line.LocateStops(projection, stops, maxOffset, ring) → []StopLocation, error`, `Line.Slice(start, end) → []GeoPoint, error`. `LinePosition` хранит номер сегмента, долю и накопленные метры. |
+| `spatial` | `Build(projection, stopPoints) → Index, error`, `Index.WithinRadius(center, meters) → []StopDistance, error`. Возвращает компактный ID и географическое расстояние до физической остановки. |
 | `graph` | `Build(dataset, index, transferRadius) → Graph`. Предоставляет точки входа к вершинам остановок, входящим рёбрам, метаданным и геометрии. |
-| `config` | `Defaults()`, `Validate(config)`. Преобразует пользовательские единицы в SI, проверяет конечность и диапазоны, `minWait ≤ maxWait` и ресурсные лимиты. Положительны скорости, размер ячейки и предел времени. Радиусы и ожидание неотрицательны, множитель ходьбы ≥ 1. |
+| `config` | `Defaults() → UserConfig`, `UserConfig.Validate() → Config, error`. Преобразует пользовательские единицы в SI, проверяет конечность и диапазоны, `minWait ≤ maxWait` и ресурсные лимиты. Положительны скорости, размер ячейки и предел времени. Радиусы и ожидание неотрицательны, множитель ходьбы ≥ 1. |
 | `routing` | `BuildTable(ctx, graph, index, target, model, scenario) → Table`, `BestOrigin(ctx, origin, table) → Candidate`, `RestoreRoute(ctx, candidate, table) → Trip`. Одна таблица на цель и сценарий. |
 | `analysis` | `BuildGrid(area, cellSize, limits) → Grid`, `Evaluate(ctx, grid, tables, index) → RawGrid`, `AggregateAndNormalize(rawGrid, aggregation, weights) → GridResult`. Сетка и произвольный старт используют общую оценку подхода. |
 | `application` | Управляет снимками конфигурации, готовностью, задачами, прогрессом, результатами, кэшем и отменой. Принимает Go DTO и сообщает состояние через наблюдателя приложения. |
@@ -74,3 +74,10 @@ Reverse Dijkstra инициализируется физическими ост�
 События `engine.ready`, `analysis.started`, `analysis.progress`, `analysis.completed`, `analysis.cancelled`, `analysis.failed`. У событий анализа есть ID, у прогресса этап, общая доля, доля этапа при наличии и прошедшее время. Отправлять прогресс с ограниченной частотой. Подписка ставится до запуска. При раннем событии UI может запросить авторитетный статус по полученному ID, поэтому завершение не зависит от получения события в правильном порядке. Большие данные запрашиваются отдельно.
 
 DTO сетки содержит проекцию, метрическое начало, шаг, размеры и географические границы, плоские row-major массивы времени и оценки с масками достижимости. Недостижимый элемент имеет конечное значение-заполнитель и `false` в маске. В JSON передаются `bool`-маски, конечные числа и строковые ID задач. Таблицы Дейкстры остаются в Go. Использовать стандартную сериализацию Wails с измерением её затрат в этапе 5/6. Разбиение DTO на блоки обусловлено измерениями. Leaflet перерисовывает видимую часть единого Canvas при движении карты. Доступ к OSM требуется для базовых тайлов, слой и вычисления используют локальные данные. [Wails runtime events](https://v2.wails.io/docs/reference/runtime/events/) · [Политика OSM для тайлов](https://operations.osmfoundation.org/policies/tiles/)
+
+
+## Реализация этапа 1
+
+`dataset.Load` возвращает снимок после проверки формата, связей и возможности привязки. Исправимые проблемы исходных подсказок возвращаются как диагностика. Индексы остановок следуют порядку `stops.json`. `Dataset.Stops()` и `Dataset.Routes()` возвращают копии, геометрия `geo.Line` предоставляет операции чтения без доступа к внутренним срезам. Общая проекция создаётся в центре границ остановок и линий. Результаты радиусного поиска упорядочены по индексу остановки.
+
+`config.Defaults` задаёт пользовательские значения в км/ч, минутах и метрах. `Validate` возвращает проверенную конфигурацию со скоростями в м/с и временем в секундах. Нулевые Workers и MaxCells обозначают автоматический выбор. Выбор ресурсов по размерам задачи и настройка области выполняются в этапах сетки и сервиса.
