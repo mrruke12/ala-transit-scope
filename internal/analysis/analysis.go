@@ -3,7 +3,6 @@ package analysis
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/mrruke12/ala-transit-scope/internal/config"
@@ -32,6 +31,7 @@ type Request struct {
 	Targets        []Target
 	CellSizeMeters float64
 	MaxCells       int
+	Workers        int
 	Aggregation    config.Aggregation
 }
 
@@ -62,14 +62,15 @@ type Result struct {
 	grid      Grid
 	targets   []Target
 	tables    [][scenarioCount]*routing.Table
-	searches  int
+	stats     RunStats
 	aggregate Surface
 	perTarget []Surface
 }
 
 func (r *Result) Grid() Grid         { return r.grid }
 func (r *Result) Targets() []Target  { return slices.Clone(r.targets) }
-func (r *Result) SearchCount() int   { return r.searches }
+func (r *Result) SearchCount() int   { return r.stats.Searches }
+func (r *Result) Stats() RunStats    { return r.stats }
 func (r *Result) Aggregate() Surface { return r.aggregate }
 
 func (r *Result) ForTarget(index int) (Surface, bool) {
@@ -77,49 +78,6 @@ func (r *Result) ForTarget(index int) (Surface, bool) {
 		return Surface{}, false
 	}
 	return r.perTarget[index], true
-}
-
-// Analyze constructs at most one reverse table per target and waiting scenario.
-// Grid evaluation and later route restoration use only those saved tables.
-func (e *Engine) Analyze(ctx context.Context, request Request) (*Result, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	targets := slices.Clone(request.Targets)
-	aggregation, err := newAggregation(request.Aggregation, targets)
-	if err != nil {
-		return nil, err
-	}
-	area, err := e.requestArea(request.Area)
-	if err != nil {
-		return nil, err
-	}
-	step := request.CellSizeMeters
-	if step == 0 {
-		step = config.Defaults().CellSizeMeters
-	}
-	grid, err := BuildGrid(e.projection, area, step, request.MaxCells)
-	if err != nil {
-		return nil, err
-	}
-	result := &Result{
-		router: e.router, grid: grid, targets: targets,
-		tables: make([][scenarioCount]*routing.Table, len(targets)),
-	}
-	for i, target := range targets {
-		for _, scenario := range scenarios {
-			table, err := e.router.BuildTable(ctx, target.Point, scenario)
-			if err != nil {
-				return nil, fmt.Errorf("target %d scenario %d: %w", i, scenario, err)
-			}
-			result.tables[i][scenario] = table
-			result.searches++
-		}
-	}
-	if err := result.evaluate(ctx, aggregation); err != nil {
-		return nil, err
-	}
-	return result, nil
 }
 
 func (e *Engine) requestArea(requested *geo.Bounds) (geo.Bounds, error) {
@@ -137,44 +95,6 @@ func (e *Engine) requestArea(requested *geo.Bounds) (geo.Bounds, error) {
 		return geo.Bounds{}, errors.New("requested area does not overlap dataset coverage")
 	}
 	return intersection, nil
-}
-
-func (r *Result) evaluate(ctx context.Context, aggregation aggregation) error {
-	count := r.grid.Len()
-	r.aggregate = newSurface(count)
-	r.perTarget = make([]Surface, len(r.targets))
-	for i := range r.perTarget {
-		r.perTarget[i] = newSurface(count)
-	}
-	var times [scenarioCount][maxTargets]timeValue
-	for cell := range count {
-		point, _ := r.grid.Center(cell)
-		origin, err := r.router.ConnectOrigin(ctx, point)
-		if err != nil {
-			return err
-		}
-		for i, tables := range r.tables {
-			for _, scenario := range scenarios {
-				candidate, err := tables[scenario].BestConnectedOrigin(origin)
-				if err != nil {
-					return err
-				}
-				seconds, reachable := candidate.Time()
-				value := timeValue{seconds, reachable}
-				times[scenario][i] = value
-				r.perTarget[i].put(scenario, cell, value)
-			}
-		}
-		for _, scenario := range scenarios {
-			r.aggregate.put(scenario, cell, aggregation.combine(times[scenario][:len(r.targets)]))
-		}
-	}
-	for i := range r.perTarget {
-		if err := r.perTarget[i].normalize(ctx); err != nil {
-			return err
-		}
-	}
-	return r.aggregate.normalize(ctx)
 }
 
 // RoutesFrom restores the two scenarios for every goal in request order. The

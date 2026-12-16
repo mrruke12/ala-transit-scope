@@ -132,15 +132,29 @@ func (s *Surface) put(scenario graph.Scenario, cell int, value timeValue) {
 	}
 	l := &s.layers[scenario]
 	l.seconds[cell], l.reachable[cell] = value.seconds, true
-	if !s.scale.Available {
-		s.scale = Scale{MinSeconds: value.seconds, MaxSeconds: value.seconds, Available: true}
-		return
-	}
-	s.scale.MinSeconds = min(s.scale.MinSeconds, value.seconds)
-	s.scale.MaxSeconds = max(s.scale.MaxSeconds, value.seconds)
 }
 
 func (s *Surface) normalize(ctx context.Context) error {
+	var scale Scale
+	for _, l := range s.layers {
+		for cell, seconds := range l.seconds {
+			if cell%1024 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			if !l.reachable[cell] {
+				continue
+			}
+			if !scale.Available {
+				scale = Scale{MinSeconds: seconds, MaxSeconds: seconds, Available: true}
+			} else {
+				scale.MinSeconds = min(scale.MinSeconds, seconds)
+				scale.MaxSeconds = max(scale.MaxSeconds, seconds)
+			}
+		}
+	}
+	s.scale = scale
 	if !s.scale.Available {
 		return ctx.Err()
 	}

@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -14,6 +15,17 @@ const maxCompactCount = uint64(^uint32(0))
 // Build assigns contiguous physical stop IDs first, in dataset order, then
 // one vertex for each ordered visit. index must use the same physical stops.
 func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters float64) (*Graph, error) {
+	return BuildContext(context.Background(), snapshot, index, transferRadiusMeters, 0)
+}
+
+// BuildContext supports cancellation and an optional upper bound on directed edges.
+func BuildContext(ctx context.Context, snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters float64, maxEdges int) (*Graph, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if maxEdges < 0 {
+		return nil, errors.New("edge limit must be nonnegative")
+	}
 	if snapshot == nil || index == nil {
 		return nil, errors.New("graph requires a dataset and spatial index")
 	}
@@ -27,6 +39,9 @@ func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters
 	routes := snapshot.Routes()
 	var visits, directions uint64
 	for _, route := range routes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		for _, d := range route.Directions {
 			directions++
 			visits += uint64(len(d.Stops))
@@ -35,9 +50,13 @@ func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters
 	nodeCount := uint64(len(stops)) + visits
 	transitEdges := 3*visits - directions // Board and Alight per visit, Ride between visits.
 	maxSliceLen := uint64(^uint(0) >> 1)
+	edgeLimit := min(maxCompactCount, maxSliceLen)
+	if maxEdges > 0 {
+		edgeLimit = min(edgeLimit, uint64(maxEdges))
+	}
 	if nodeCount > maxCompactCount || nodeCount >= maxSliceLen ||
-		transitEdges > maxCompactCount || transitEdges > maxSliceLen {
-		return nil, errors.New("transport graph exceeds compact ID capacity")
+		transitEdges > edgeLimit {
+		return nil, errors.New("transport graph exceeds node capacity or configured edge limit")
 	}
 
 	g := &Graph{
@@ -51,6 +70,9 @@ func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters
 		g.stopIDs[stop.ID] = NodeID(i)
 	}
 	for _, route := range routes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		for _, d := range route.Directions {
 			if err := g.addDirection(route, d); err != nil {
 				return nil, fmt.Errorf("route %d direction %d: %w", route.ID, d.Index, err)
@@ -59,6 +81,9 @@ func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters
 	}
 
 	for i, stop := range g.stops {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		neighbors, err := index.WithinRadius(stop.Point, transferRadiusMeters)
 		if err != nil {
 			return nil, fmt.Errorf("transfers from stop %d: %w", stop.StopID, err)
@@ -69,8 +94,8 @@ func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters
 			if other.StopIndex <= i {
 				continue
 			}
-			if uint64(len(g.edges))+2 > min(maxCompactCount, maxSliceLen) {
-				return nil, errors.New("walking transfers exceed compact edge ID capacity")
+			if uint64(len(g.edges))+2 > edgeLimit {
+				return nil, errors.New("walking transfers exceed the configured edge limit")
 			}
 			a, b := NodeID(i), NodeID(other.StopIndex)
 			g.edges = append(g.edges,
@@ -81,6 +106,9 @@ func Build(snapshot *dataset.Dataset, index *spatial.Index, transferRadiusMeters
 	}
 	g.outgoing = buildAdjacency(g.NodeCount(), g.edges, false)
 	g.incoming = buildAdjacency(g.NodeCount(), g.edges, true)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
