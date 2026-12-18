@@ -7,5 +7,6 @@ stops.json
 /frontend/node_modules/
 /frontend/dist/
 /build/
+/dist/
 
 almaty.walk.bin
