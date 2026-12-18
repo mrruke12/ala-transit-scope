@@ -187,6 +187,7 @@ export namespace desktop {
 		}
 	}
 	export class Config {
+	    simplifiedWalking: boolean;
 	    walkKmh: number;
 	    busKmh: number;
 	    trolleybusKmh: number;
@@ -208,6 +209,7 @@ export namespace desktop {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.simplifiedWalking = source["simplifiedWalking"];
 	        this.walkKmh = source["walkKmh"];
 	        this.busKmh = source["busKmh"];
 	        this.trolleybusKmh = source["trolleybusKmh"];

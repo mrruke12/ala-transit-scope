@@ -18,6 +18,7 @@ const (
 // UserConfig uses kilometers per hour, minutes and meters. Zero workers or
 // MaxCells selects automatic limits.
 type UserConfig struct {
+	SimplifiedWalking                        bool
 	WalkKMH, BusKMH, TrolleybusKMH, MetroKMH float64
 	MinWaitMinutes, MaxWaitMinutes           float64
 	MaxTripMinutes                           float64
@@ -28,6 +29,7 @@ type UserConfig struct {
 }
 
 type Config struct {
+	SimplifiedWalking                        bool
 	WalkMPS, BusMPS, TrolleybusMPS, MetroMPS float64
 	MinWaitSeconds, MaxWaitSeconds           float64
 	MaxTripSeconds                           float64
@@ -49,7 +51,8 @@ func Defaults() UserConfig {
 
 func (u UserConfig) Validate() (Config, error) {
 	c := Config{
-		WalkMPS: u.WalkKMH / 3.6, BusMPS: u.BusKMH / 3.6,
+		SimplifiedWalking: u.SimplifiedWalking,
+		WalkMPS:           u.WalkKMH / 3.6, BusMPS: u.BusKMH / 3.6,
 		TrolleybusMPS: u.TrolleybusKMH / 3.6, MetroMPS: u.MetroKMH / 3.6,
 		MinWaitSeconds: u.MinWaitMinutes * 60, MaxWaitSeconds: u.MaxWaitMinutes * 60,
 		MaxTripSeconds:       u.MaxTripMinutes * 60,
@@ -97,12 +100,18 @@ func (u UserConfig) Validate() (Config, error) {
 	if len(issues) > 0 {
 		return Config{}, errors.Join(issues...)
 	}
+	if c.SimplifiedWalking {
+		c.WalkingFactor = 1
+	}
 	return c, nil
 }
 
 // WalkingSeconds uses the same cost for a physical transfer and a virtual walk.
 // meters is the unadjusted geographic distance.
 func (c Config) WalkingSeconds(meters float64) float64 {
+	if c.SimplifiedWalking {
+		return meters / c.WalkMPS
+	}
 	rate := c.WalkingFactor / c.WalkMPS
 	if math.IsInf(rate, 1) {
 		return (meters / c.WalkMPS) * c.WalkingFactor

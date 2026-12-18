@@ -7,6 +7,7 @@ import (
 
 // TableKey identifies the shortest-path inputs of one waiting scenario.
 type TableKey struct {
+	simplified                                                          bool
 	network                                                             *graph.Graph
 	target                                                              geo.GeoPoint
 	scenario                                                            graph.Scenario
@@ -23,7 +24,8 @@ func (e *Engine) TableKey(target geo.GeoPoint, scenario graph.Scenario) TableKey
 		wait = c.MaxWaitSeconds
 	}
 	return TableKey{
-		network: e.graph, target: target, scenario: scenario,
+		simplified: c.SimplifiedWalking,
+		network:    e.graph, target: target, scenario: scenario,
 		walk: c.WalkMPS, factor: c.WalkingFactor, bus: c.BusMPS,
 		trolleybus: c.TrolleybusMPS, metro: c.MetroMPS,
 		transfer: c.TransferRadiusMeters, access: c.AccessRadiusMeters, limit: c.MaxTripSeconds, wait: wait,

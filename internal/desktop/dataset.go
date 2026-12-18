@@ -90,7 +90,7 @@ func loadWalking(ctx context.Context, directory string) (*walking.Index, error) 
 		}
 		n, err := walking.Load(filepath.Join(dir, "almaty.walk.bin"))
 		if err != nil {
-			return nil, fmt.Errorf("load almaty.walk.bin (run cmd/osm-preprocess): %w", err)
+			return nil, fmt.Errorf("Не удалось загрузить almaty.walk.bin. Подготовьте граф или включите «Упрощённая ходьба по прямой»: %w", err)
 		}
 		return walking.NewIndex(ctx, n)
 	}

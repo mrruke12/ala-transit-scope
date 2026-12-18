@@ -1,6 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$files = @('routes.json', 'stops.json', 'almaty.walk.bin')
+$files = @('routes.json', 'stops.json')
+if (Test-Path -LiteralPath (Join-Path $root 'almaty.walk.bin') -PathType Leaf) {
+    $files += 'almaty.walk.bin'
+}
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
         throw "Missing source dataset file: $file"

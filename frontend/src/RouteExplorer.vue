@@ -4,7 +4,7 @@ import { desktop } from '../wailsjs/go/models'
 import { GetRoutes } from '../wailsjs/go/desktop/Bridge'
 import { routeColors } from './routes-map'
 
-const props = defineProps<{ result?: desktop.AnalysisResult; stale: boolean; origin?: desktop.Point }>()
+const props = defineProps<{ result?: desktop.AnalysisResult; stale: boolean; origin?: desktop.Point; mapMode: 'add-target' | 'inspect' | 'route-origin' }>()
 const emit = defineEmits<{
   choosing: [boolean]
   display: [desktop.RouteComparison[], 'optimistic' | 'pessimistic', boolean[]]
@@ -46,8 +46,11 @@ function choose() { selecting.value=!selecting.value;emit('choosing',selecting.v
  <section v-if="result?.grid" class="panel-section">
   <h2>Маршруты из точки</h2>
   <p v-if="stale" class="notice">Маршруты соответствуют предыдущему анализу.</p>
-  <button type="button" :aria-pressed="selecting" @click="choose">{{ selecting ? 'Выбор начала включён' : 'Выбрать начало на карте' }}</button>
-  <p v-if="selecting" class="hint">Нажмите на карту или перетащите маркер начала.</p>
+  <div class="route-origin-actions">
+   <button type="button" :aria-pressed="mapMode === 'route-origin'" @click="choose">{{ mapMode === 'route-origin' ? 'Укажите точку на карте…' : origin ? 'Изменить начало на карте' : 'Выбрать начало на карте' }}</button>
+   <button v-if="mapMode === 'route-origin'" type="button" class="cancel-origin" @click="emit('choosing',false)">Отмена</button>
+  </div>
+  <p v-if="mapMode === 'route-origin'" class="hint">Щёлкните по карте, чтобы построить маршруты из этой точки.</p>
   <p v-if="origin" class="hint">{{origin.lat.toFixed(5)}}, {{origin.lon.toFixed(5)}}</p>
   <p v-if="loading" aria-live="polite">Восстановление маршрутов…</p>
   <p v-if="error" role="alert">{{error}}</p>
@@ -75,7 +78,7 @@ function choose() { selecting.value=!selecting.value;emit('choosing',selecting.v
     </details>
    </template>
   </article>
-  <p v-if="trips.length" class="hint">Сплошная линия — транспорт, пунктир — пешком. Кружки обозначают посадку и высадку.</p>
+  <p v-if="trips.length" class="hint">Линии маршрутов показаны на карте.</p>
  </section>
 </template>
 <style>
@@ -83,4 +86,5 @@ function choose() { selecting.value=!selecting.value;emit('choosing',selecting.v
 .route-visibility{display:flex;gap:8px;align-items:center;font-weight:600}.route-visibility input{width:auto}
 .scenario-times{display:flex;gap:14px;font-size:11px;color:#61736a}.scenario-times strong{font-size:14px;color:#203b35}
 .trip-legs{padding-left:18px;font-size:12px}.trip-legs li{margin-bottom:9px}
+.route-origin-actions{display:flex;gap:7px}.route-origin-actions button[aria-pressed=true]{background:#e1efe5;color:#245c40}.route-origin-actions .cancel-origin{background:#edf2eb;color:#526956}
 </style>

@@ -18,7 +18,7 @@ wails doctor
 
 Если Go использует отдельный `GOBIN`, добавьте в `PATH` его вместо `GOPATH\bin`. Проверьте, что `wails version` показывает `v2.17.3`. На машине с несколькими версиями Wails первой в `PATH` должна стоять выбранная. При отсутствии WebView2 установите Evergreen Runtime и повторите `wails doctor`. [Как Wails проверяет окружение](https://v2.wails.io/docs/gettingstarted/installation/)
 
-Положите исходные `routes.json`, `stops.json` и готовый `almaty.walk.bin` (ALMWALK3) в корень проекта. Граф создаётся заранее: [препроцессинг](osm-preprocessing.md). Git исключает эти файлы. При запуске из каталога проекта они доступны по рабочему каталогу. При запуске собранного приложения пакет ищет оба JSON и граф рядом с ним. Для своей папки установите `ALMATY_DATA_DIR` на каталог, где находятся оба JSON и граф. [Состав и контрольные суммы](dataset.md)
+Для упрощённого режима положите routes.json и stops.json в корень проекта. Для подробных пеших маршрутов добавьте almaty.walk.bin (ALMWALK3), созданный заранее: [препроцессинг](osm-preprocessing.md). Приложение загружает пешеходный индекс только при первом подробном анализе. В готовой сборке данные ищутся рядом с executable; свой каталог задаётся через ALMATY_DATA_DIR. [Датасет](dataset.md) · [Выбор модели ходьбы](walking-modes.md).
 
 ## Режим разработки
 
@@ -37,7 +37,7 @@ Wails генерирует bindings, выполняет `npm ci` в `frontend/` 
 .\build\bin\almaty-transit-scope.exe
 ```
 
-Сценарий использует Wails 2.17.3, собирает Windows AMD64 executable в `build/bin` и копирует туда исходные `routes.json`, `stops.json` и `almaty.walk.bin`. Для переноса скопируйте executable и все три файла данных в один каталог. На целевой машине нужен WebView2 Runtime.
+Сценарий использует Wails 2.17.3, собирает Windows AMD64 executable в build/bin и копирует оба транспортных JSON, а также almaty.walk.bin, если он присутствует. Для упрощённой поставки нужны executable и два JSON; для подробной добавьте пешеходный граф. На целевой машине нужен WebView2 Runtime.
 
 ## Проверки
 

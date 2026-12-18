@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -100,9 +101,11 @@ type Service struct {
 	routeReaders int
 
 	// The active job owns topology and cache. Close joins it before clearing them.
-	walking  *walking.Index
-	topology *graph.Graph
-	cache    *analysis.Cache
+	walking       *walking.Index
+	walkingLoader func(context.Context) (*walking.Index, error)
+	topology      *graph.Graph
+	cache         *analysis.Cache
+	cacheBudget   int64
 }
 
 func New(snapshot *dataset.Dataset, settings config.UserConfig, limits Limits) (*Service, error) {
@@ -129,7 +132,7 @@ func New(snapshot *dataset.Dataset, settings config.UserConfig, limits Limits) (
 	shutdown, stop := context.WithCancel(context.Background())
 	return &Service{
 		snapshot: snapshot, index: index, limits: limits, user: settings, cfg: c,
-		revision: 1, jobs: make(map[ID]*job), cache: analysis.NewCache(limits.CacheBytes),
+		revision: 1, jobs: make(map[ID]*job), cache: analysis.NewCache(limits.CacheBytes), cacheBudget: limits.CacheBytes,
 		shutdown: shutdown, stop: stop, closedDone: make(chan struct{}),
 	}, nil
 }
@@ -365,6 +368,7 @@ func (s *Service) finishCloseLocked() {
 	}
 	clear(s.jobs)
 	s.walking = nil
+	s.walkingLoader = nil
 	s.topology, s.cache = nil, nil
 	s.snapshot, s.index = nil, nil
 	close(s.closedDone)
@@ -404,33 +408,71 @@ func (s *Service) run(ctx context.Context, j *job, c config.Config, request anal
 }
 
 func (s *Service) execute(ctx context.Context, j *job, c config.Config, request analysis.Request) (*analysis.Result, int64, error) {
-	if s.topology == nil || s.walking == nil && s.topology.TransferRadiusMeters() != c.TransferRadiusMeters {
-		budget := s.limits.MemoryBytes - s.limits.CacheBytes
+	limits := s.limits
+	if c.SimplifiedWalking {
+		limits.MemoryBytes = min(limits.MemoryBytes, int64(512<<20))
+		limits.MaxGraphEdges = min(limits.MaxGraphEdges, 500_000)
+		limits.CacheBytes = min(limits.CacheBytes, limits.MemoryBytes/4)
+	}
+	if s.cacheBudget != limits.CacheBytes {
+		s.cache = analysis.NewCache(limits.CacheBytes)
+		s.cacheBudget = limits.CacheBytes
+	}
+	detailed := !c.SimplifiedWalking && (s.walking != nil || s.walkingLoader != nil)
+	modeChanged := s.topology != nil && s.topology.HasWalkingNetwork() != detailed
+	releaseWalking := !detailed && s.walkingLoader != nil && s.walking != nil
+	if modeChanged || releaseWalking {
+		s.mu.Lock()
+		for id, old := range s.jobs {
+			if old != j {
+				delete(s.jobs, id)
+			}
+		}
+		s.mu.Unlock()
+		s.topology = nil
+		s.cache = analysis.NewCache(limits.CacheBytes)
+		if !detailed && s.walkingLoader != nil {
+			s.walking = nil
+		}
+		debug.FreeOSMemory()
+	}
+	if detailed && s.walking == nil {
+		index, err := s.walkingLoader(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		if index == nil {
+			return nil, 0, errors.New("walking loader returned no index")
+		}
+		s.walking = index
+	}
+	if s.topology == nil || !detailed && s.topology.TransferRadiusMeters() != c.TransferRadiusMeters {
+		budget := limits.MemoryBytes - limits.CacheBytes
 		// Allow for graph storage and its temporary builders before analysis can
 		// perform a more precise estimate from actual node and edge counts.
-		maxEdges := min(int64(s.limits.MaxGraphEdges), budget/192)
+		maxEdges := min(int64(limits.MaxGraphEdges), budget/192)
 		if maxEdges == 0 {
 			return nil, 0, ErrBudget
 		}
-		if err := s.reserve(maxEdges * 128); err != nil {
+		if err := s.reserve(maxEdges*128, limits); err != nil {
 			return nil, 0, err
 		}
 		// Retained results keep their own topology and remain usable.
-		s.topology, s.cache = nil, analysis.NewCache(s.limits.CacheBytes)
+		s.topology, s.cache = nil, analysis.NewCache(limits.CacheBytes)
 		radius := c.TransferRadiusMeters
-		if s.walking != nil {
+		if detailed {
 			radius = 0
 		}
 		g, err := graph.BuildContext(ctx, s.snapshot, s.index, radius, int(maxEdges))
 		if err != nil {
 			return nil, 0, err
 		}
-		if s.walking != nil {
+		if detailed {
 			g, err = g.WithWalkingNetwork(ctx, s.walking, 50)
 			if err != nil {
 				return nil, 0, err
 			}
-			if g.EdgeCount() > s.limits.MaxGraphEdges {
+			if g.EdgeCount() > limits.MaxGraphEdges {
 				return nil, 0, ErrBudget
 			}
 		}
@@ -449,14 +491,14 @@ func (s *Service) execute(ctx context.Context, j *job, c config.Config, request 
 		return nil, 0, err
 	}
 	grid := plan.Grid()
-	if grid.CellSizeMeters()*grid.CellSizeMeters()*float64(grid.Len()) > s.limits.MaxAreaSquareMeters {
-		return nil, 0, fmt.Errorf("%w: metric grid area exceeds %.0f m²", ErrBudget, s.limits.MaxAreaSquareMeters)
+	if grid.CellSizeMeters()*grid.CellSizeMeters()*float64(grid.Len()) > limits.MaxAreaSquareMeters {
+		return nil, 0, fmt.Errorf("%w: metric grid area exceeds %.0f m²", ErrBudget, limits.MaxAreaSquareMeters)
 	}
 	nodes, edges := int64(s.topology.NodeCount()), int64(s.topology.EdgeCount())
 	retained := plan.SurfaceBytes() + int64(plan.TableCount())*nodes*16 + nodes*128 + edges*72
 	searchScratch := int64(plan.SearchWorkers()) * (64*edges + 16*nodes)
 	gridScratch := int64(plan.GridWorkers()) * int64(s.topology.StopCount()) * 64
-	if s.walking != nil {
+	if detailed || c.SimplifiedWalking {
 		labelBudget := int64(router.MaxSearchLabels())
 		retained = plan.SurfaceBytes() + int64(plan.TableCount())*(80*labelBudget+4*nodes) + nodes*192 + edges*96
 		searchScratch = int64(plan.SearchWorkers()) * (32*labelBudget + nodes*8)
@@ -464,15 +506,15 @@ func (s *Service) execute(ctx context.Context, j *job, c config.Config, request 
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
-	if err := s.reserve(retained + max(searchScratch, gridScratch)); err != nil {
+	if err := s.reserve(retained+max(searchScratch, gridScratch), limits); err != nil {
 		return nil, 0, err
 	}
 	result, err := plan.Run(ctx, s.cache, func(p analysis.Progress) { s.progress(j, p) })
 	return result, retained, err
 }
 
-func (s *Service) reserve(bytes int64) error {
-	available := s.limits.MemoryBytes - s.limits.CacheBytes
+func (s *Service) reserve(bytes int64, limits Limits) error {
+	available := limits.MemoryBytes - limits.CacheBytes
 	if bytes > available {
 		return fmt.Errorf("%w: estimate %d bytes, available %d bytes", ErrBudget, bytes, available)
 	}
@@ -533,5 +575,17 @@ func NewWithWalking(snapshot *dataset.Dataset, index *walking.Index, settings co
 		return nil, err
 	}
 	s.walking = index
+	return s, nil
+}
+
+func NewWithWalkingLoader(snapshot *dataset.Dataset, loader func(context.Context) (*walking.Index, error), settings config.UserConfig, limits Limits) (*Service, error) {
+	if loader == nil {
+		return nil, errors.New("walking loader is required")
+	}
+	s, err := New(snapshot, settings, limits)
+	if err != nil {
+		return nil, err
+	}
+	s.walkingLoader = loader
 	return s, nil
 }

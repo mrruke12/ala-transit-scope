@@ -49,6 +49,7 @@ type Metadata struct {
 }
 
 type Config struct {
+	SimplifiedWalking    bool               `json:"simplifiedWalking"`
 	WalkKMH              float64            `json:"walkKmh"`
 	BusKMH               float64            `json:"busKmh"`
 	TrolleybusKMH        float64            `json:"trolleybusKmh"`

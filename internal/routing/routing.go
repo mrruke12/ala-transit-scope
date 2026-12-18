@@ -27,6 +27,9 @@ func New(g *graph.Graph, index *spatial.Index, c config.Config) (*Engine, error)
 	if g == nil || index == nil || g.StopCount() == 0 {
 		return nil, errors.New("routing requires a nonempty graph and spatial index")
 	}
+	if c.SimplifiedWalking && g.HasWalkingNetwork() {
+		return nil, errors.New("simplified walking requires a transport-only graph")
+	}
 	if !finiteNonnegative(c.AccessRadiusMeters) || !finiteNonnegative(c.TransferRadiusMeters) || !finiteNonnegative(c.MaxTripSeconds) || c.MaxTripSeconds == 0 {
 		return nil, errors.New("routing requires finite nonnegative walking radii and a finite positive trip limit")
 	}
@@ -102,7 +105,7 @@ type Table struct {
 }
 
 func (t *Table) TimeFromNode(node graph.NodeID) (float64, bool) {
-	if t.engine.graph.HasWalkingNetwork() {
+	if t.engine.resourceWalking() {
 		return t.networkTime(node)
 	}
 	if uint64(node) >= uint64(len(t.entries)) {
@@ -127,7 +130,7 @@ func (e *Engine) BuildTable(ctx context.Context, target geo.GeoPoint, scenario g
 	if !target.Valid() {
 		return nil, errors.New("invalid trip target")
 	}
-	if e.graph.HasWalkingNetwork() {
+	if e.resourceWalking() {
 		return e.buildNetworkTable(ctx, target, scenario)
 	}
 	stops, err := e.index.WithinRadius(target, e.config.AccessRadiusMeters)
@@ -221,7 +224,7 @@ func (e *Engine) ConnectOrigin(ctx context.Context, point geo.GeoPoint) (Origin,
 	if !point.Valid() {
 		return Origin{}, errors.New("invalid trip origin")
 	}
-	if e.graph.HasWalkingNetwork() {
+	if e.resourceWalking() {
 		a, err := e.attachPoint(point)
 		if err != nil && !errors.Is(err, walking.ErrNoSnap) {
 			return Origin{}, err
@@ -259,7 +262,7 @@ func (t *Table) BestConnectedOrigin(origin Origin) (Candidate, error) {
 	if origin.engine != t.engine {
 		return Candidate{}, errors.New("origin connection belongs to a different routing engine")
 	}
-	if t.engine.graph.HasWalkingNetwork() {
+	if t.engine.resourceWalking() {
 		return t.bestNetworkOrigin(origin), nil
 	}
 	e := t.engine

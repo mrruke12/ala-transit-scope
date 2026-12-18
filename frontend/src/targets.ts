@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { drawTrips } from './routes-map'
@@ -10,12 +10,19 @@ export function useTargets() {
   const area = ref<desktop.Bounds>()
   const mapError=ref('')
   const overlay = new AccessibilityLayer()
-  const selecting = ref(true)
-  const choosingOrigin = ref(false)
+  const mapMode = ref<'add-target' | 'inspect' | 'route-origin'>('add-target')
+  const choosingOrigin = computed(() => mapMode.value === 'route-origin')
   const origin = ref<desktop.Point>()
   const routeGroup = L.layerGroup()
   let originMarker: L.Marker | undefined
   let map: L.Map
+  function refreshSize() {
+    if (!map) return
+    requestAnimationFrame(() => {
+      map.invalidateSize({ animate: false })
+      overlay.refresh()
+    })
+  }
   const markers: L.Marker[] = []
   function setOrigin(point: desktop.Point) {
     origin.value = point
@@ -43,11 +50,10 @@ export function useTargets() {
       markers.push(marker)
     })
   }
-  watch(selecting, value => { overlay.setInspecting(!value && !choosingOrigin.value); if(value) choosingOrigin.value=false })
-  watch(choosingOrigin, value => { if(value) selecting.value=false; overlay.setInspecting(!value && !selecting.value) })
+  watch(mapMode, mode => overlay.setInspecting(mode === 'inspect'), { immediate: true })
   watch(targets, () => { if (map) render() }, { deep: true })
   return {
-    targets, area, mapError, overlay, selecting, choosingOrigin, origin,
+    targets, area, mapError, overlay, mapMode, choosingOrigin, origin, refreshSize,
     drawRoutes(trips: desktop.RouteComparison[], scenario: 'optimistic'|'pessimistic', visible:boolean[]) {
       drawTrips(routeGroup,trips,scenario,visible)
     },
@@ -65,7 +71,7 @@ export function useTargets() {
           setOrigin(new desktop.Point({lat:e.latlng.lat,lon:e.latlng.lng}))
           return
         }
-        if (!selecting.value || targets.value.length >= 3) return
+        if (mapMode.value !== 'add-target' || targets.value.length >= 3) return
         targets.value.push(new desktop.Target({
           id: crypto.randomUUID(), name: 'Цель ' + (targets.value.length + 1),
           point: { lat: e.latlng.lat, lon: e.latlng.lng }, weight: 1,

@@ -44,6 +44,9 @@ var ErrLabelBudget = errors.New("pedestrian search label budget exceeded")
 
 func (e *Engine) MaxSearchLabels() int    { return max(4096, 4*e.graph.NodeCount()) }
 func (e *Engine) HasWalkingNetwork() bool { return e.graph.HasWalkingNetwork() }
+func (e *Engine) resourceWalking() bool {
+	return e.graph.HasWalkingNetwork() || e.config.SimplifiedWalking
+}
 
 func (e *Engine) buildNetworkTable(ctx context.Context, target geo.GeoPoint, scenario graph.Scenario) (*Table, error) {
 	t := &Table{engine: e, target: target, scenario: scenario, heads: make([]int32, e.graph.NodeCount())}
@@ -169,7 +172,11 @@ func (t *Table) bestNetworkOrigin(o Origin) Candidate {
 	}
 	e := t.engine
 	limit := e.config.MaxTripSeconds
-	if meters, ok := e.graph.DirectWalkingMeters(o.attachment, t.attachment); ok && meters/e.config.WalkMPS <= limit {
+	meters, ok := e.graph.DirectWalkingMeters(o.attachment, t.attachment)
+	if e.config.SimplifiedWalking {
+		meters, ok = geo.Distance(o.point, t.target), true
+	}
+	if ok && meters/e.config.WalkMPS <= limit {
 		best.mode, best.seconds, best.accessMeters = directWalk, meters/e.config.WalkMPS, meters
 	}
 	for _, arc := range o.attachment.Outgoing {
@@ -189,11 +196,18 @@ func (t *Table) bestNetworkOrigin(o Origin) Candidate {
 func (t *Table) restoreNetwork(ctx context.Context, trip *Trip, c Candidate) error {
 	g := t.engine.graph
 	if c.mode == directWalk {
-		trip.addMeasuredWalk([]geo.GeoPoint{c.origin, c.attachment.Snap.Point, t.attachment.Snap.Point, t.target}, nil, nil, c.accessMeters, c.seconds)
+		points := []geo.GeoPoint{c.origin, c.attachment.Snap.Point, t.attachment.Snap.Point, t.target}
+		if t.engine.config.SimplifiedWalking {
+			points = []geo.GeoPoint{c.origin, t.target}
+		}
+		trip.addMeasuredWalk(points, nil, nil, c.accessMeters, c.seconds)
 		return nil
 	}
 	point, _ := g.NodePoint(c.stop)
 	startPoints := []geo.GeoPoint{c.origin, c.attachment.Snap.Point, point}
+	if t.engine.config.SimplifiedWalking {
+		startPoints = []geo.GeoPoint{c.origin, point}
+	}
 	if c.accessMeters == 0 && point == c.origin {
 		startPoints = []geo.GeoPoint{point}
 	}
@@ -206,6 +220,9 @@ func (t *Table) restoreNetwork(ctx context.Context, trip *Trip, c Candidate) err
 		if !l.via {
 			end, _ := g.NodePoint(l.node)
 			endPoints := []geo.GeoPoint{end, t.attachment.Snap.Point, t.target}
+			if t.engine.config.SimplifiedWalking {
+				endPoints = []geo.GeoPoint{end, t.target}
+			}
 			if l.meters == 0 && end == t.target {
 				endPoints = []geo.GeoPoint{end}
 			}
@@ -227,6 +244,17 @@ func (t *Table) restoreNetwork(ctx context.Context, trip *Trip, c Candidate) err
 // Existing bound stop vertices need no off-network round trip when the user
 // selects their exact coordinate. This creates no connection to unbound stops.
 func (e *Engine) attachPoint(point geo.GeoPoint) (graph.PointAttachment, error) {
+	if e.config.SimplifiedWalking {
+		stops, err := e.index.WithinRadius(point, e.config.AccessRadiusMeters)
+		if err != nil {
+			return graph.PointAttachment{}, err
+		}
+		links := make([]graph.Connection, len(stops))
+		for j, stop := range stops {
+			links[j] = graph.Connection{Node: graph.NodeID(stop.StopIndex), Meters: stop.Meters}
+		}
+		return graph.PointAttachment{Outgoing: links, Incoming: links}, nil
+	}
 	radius := min(1000.0, max(50.0, e.config.AccessRadiusMeters))
 	a, err := e.graph.AttachPoint(point, min(50, radius))
 	for searchRadius := min(100.0, radius); errors.Is(err, walking.ErrNoSnap); searchRadius = min(searchRadius*2, radius) {

@@ -60,7 +60,7 @@ func (t *Table) RestoreRoute(ctx context.Context, c Candidate) (Trip, error) {
 	if !trip.Reachable {
 		return trip, nil
 	}
-	if t.engine.graph.HasWalkingNetwork() {
+	if t.engine.resourceWalking() {
 		if err := t.restoreNetwork(ctx, &trip, c); err != nil {
 			return Trip{}, err
 		}
@@ -128,7 +128,7 @@ func (t *Table) addEdge(trip *Trip, id graph.EdgeID, edge graph.Edge) error {
 		trip.WaitSeconds += seconds
 		trip.Boardings++
 	case graph.Walk:
-		if g.HasWalkingNetwork() {
+		if g.HasWalkingNetwork() || t.engine.config.SimplifiedWalking {
 			points, err := g.EdgeGeometry(id)
 			if err != nil {
 				return err
@@ -164,6 +164,9 @@ func (t *Table) addEdge(trip *Trip, id graph.EdgeID, edge graph.Edge) error {
 
 func (t *Trip) addWalk(c config.Config, from, to geo.GeoPoint, start, end *graph.StopNode, meters, seconds float64) {
 	length := meters * c.WalkingFactor
+	if c.SimplifiedWalking {
+		length = meters
+	}
 	points := []geo.GeoPoint{from}
 	if from != to {
 		points = append(points, to)

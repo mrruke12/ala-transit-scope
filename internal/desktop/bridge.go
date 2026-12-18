@@ -15,6 +15,7 @@ import (
 	"github.com/mrruke12/ala-transit-scope/internal/config"
 	"github.com/mrruke12/ala-transit-scope/internal/geo"
 	"github.com/mrruke12/ala-transit-scope/internal/graph"
+	"github.com/mrruke12/ala-transit-scope/internal/walking"
 )
 
 const (
@@ -72,15 +73,10 @@ func (s *Session) Startup(runtimeCtx context.Context) {
 			b.mu.Unlock()
 			return
 		}
-		walkIndex, err := loadWalking(b.ctx, s.directory)
-		if err != nil {
-			b.mu.Lock()
-			b.metadata = Metadata{State: "failed", Error: err.Error()}
-			b.mu.Unlock()
-			return
-		}
 		limits := application.DefaultWalkingLimits()
-		svc, err := application.NewWithWalking(d, walkIndex, config.Defaults(), limits)
+		svc, err := application.NewWithWalkingLoader(d, func(ctx context.Context) (*walking.Index, error) {
+			return loadWalking(ctx, s.directory)
+		}, config.Defaults(), limits)
 		if err != nil {
 			b.mu.Lock()
 			b.metadata = Metadata{State: "failed", Error: err.Error()}

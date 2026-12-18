@@ -41,6 +41,7 @@ export class AccessibilityLayer extends L.Layer {
     this.schedule()
   }
   setInspecting(enabled: boolean) { this.inspecting = enabled }
+  refresh() { this.schedule() }
   setData(grid?: desktop.Grid, plane?: Plane) {
     this.grid = grid
     this.plane = plane

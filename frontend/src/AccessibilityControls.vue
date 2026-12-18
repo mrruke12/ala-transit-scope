@@ -5,8 +5,8 @@ import { GetAnalysisLayer } from '../wailsjs/go/desktop/Bridge'
 import { AccessibilityLayer, type Plane } from './accessibility'
 import { absoluteGradient, absoluteLegend, type ColorMode } from './accessibility-colors'
 
-const props = defineProps<{ result?: desktop.AnalysisResult; overlay: AccessibilityLayer; stale: boolean }>()
-const emit = defineEmits<{ inspect: [boolean] }>()
+const props = defineProps<{ result?: desktop.AnalysisResult; overlay: AccessibilityLayer; stale: boolean; mapMode: 'add-target' | 'inspect' | 'route-origin' }>()
+const emit = defineEmits<{ mode: ['add-target' | 'inspect' | 'route-origin'] }>()
 const target = ref(-1)
 const scenario = ref('optimistic')
 const colorMode = ref<ColorMode>('absolute')
@@ -61,7 +61,7 @@ async function load() {
  } catch(e) { if(current===version) error.value=String(e) }
  finally { if(current===version) loading.value=false }
 }
-watch(()=>props.result,()=>{ cached=new Map(); target.value=-1; emit('inspect',!!props.result); void load() })
+watch(()=>props.result,()=>{ cached=new Map(); target.value=-1; void load() }, { immediate: true })
 watch(target,()=>{ void load() })
 watch(scenario,show)
 watch(colorMode,mode=>{
@@ -69,18 +69,18 @@ watch(colorMode,mode=>{
  try { localStorage.setItem('almaty-accessibility-color-mode',mode) } catch { /* Optional preference. */ }
 },{immediate:true})
 watch([opacity,visible],()=>props.overlay.setAppearance(opacity.value,visible.value))
-watch(()=>props.stale,value=>{ if(value) emit('inspect',false) })
 onBeforeUnmount(()=>{ version++; props.overlay.setData() })
 </script>
 <template>
  <section v-if="result?.grid" class="panel-section accessibility-controls">
   <h2>Доступность</h2>
   <p v-if="stale" class="notice">Результат предыдущих параметров</p>
-  <div class="segmented">
-   <button type="button" @click="emit('inspect',true)">Просмотр ячеек</button>
-   <button type="button" @click="emit('inspect',false)">Выбор целей</button>
+  <div class="map-modes" role="group" aria-label="Режим карты">
+   <button type="button" :aria-pressed="mapMode === 'add-target'" @click="emit('mode','add-target')">Добавить цель</button>
+   <button type="button" :aria-pressed="mapMode === 'inspect'" @click="emit('mode','inspect')">Просмотр</button>
+   <button type="button" :aria-pressed="mapMode === 'route-origin'" @click="emit('mode','route-origin')">Начало маршрута</button>
   </div>
-  <label>Показать
+  <label>Цель для раскраски
    <select v-model="target"><option :value="-1">Все цели вместе</option><option v-for="(goal,i) in result.request.targets" :key="goal.id" :value="i">{{goal.name || 'Цель '+(i+1)}}</option></select>
   </label>
   <label>Шкала цветов

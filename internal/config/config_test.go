@@ -58,3 +58,18 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("valid boundary values: %+v, %v", c, err)
 	}
 }
+
+func TestSimplifiedWalkingUsesUnadjustedStraightDistance(t *testing.T) {
+	u := Defaults()
+	u.SimplifiedWalking = true
+	c, err := u.Validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.SimplifiedWalking || c.WalkingFactor != 1 || math.Abs(c.WalkingSeconds(100)-100/c.WalkMPS) > 1e-12 {
+		t.Fatalf("simple walking is not straight-distance cost: %+v", c)
+	}
+	if Defaults().SimplifiedWalking {
+		t.Fatal("OSM must remain the default")
+	}
+}

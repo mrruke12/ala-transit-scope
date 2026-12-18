@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -110,5 +111,151 @@ func TestUnsnappableGoalFailsWithNameInsteadOfPublishingEmptyMap(t *testing.T) {
 	}
 	if _, err = s.Result(id); err == nil {
 		t.Fatal("failed attachment published an empty completed map")
+	}
+}
+
+func TestWalkingModelSwitchLoadsLazilyAndReleasesDetailedState(t *testing.T) {
+	d, _, err := dataset.Load(strings.NewReader(testRoutes), strings.NewReader(testStops))
+	if err != nil {
+		t.Fatal(err)
+	}
+	corner := geo.GeoPoint{Lat: 43.253, Lon: 76.92}
+	n := &walking.Network{Bounds: geo.Bounds{Min: geo.GeoPoint{Lat: 43, Lon: 76}, Max: geo.GeoPoint{Lat: 44, Lon: 77}}, Nodes: []walking.Node{{Point: testStart}, {Point: corner}, {Point: testEnd}}}
+	for _, pair := range [][2]uint32{{0, 1}, {1, 2}} {
+		a, b := pair[0], pair[1]
+		meters := geo.Distance(n.Nodes[a].Point, n.Nodes[b].Point)
+		n.Edges = append(n.Edges, walking.Edge{From: a, To: b, WayID: int64(a + 1), Meters: meters}, walking.Edge{From: b, To: a, WayID: int64(a + 1), Meters: meters})
+	}
+	calls := 0
+	loader := func(ctx context.Context) (*walking.Index, error) { calls++; return walking.NewIndex(ctx, n) }
+	settings := config.Defaults()
+	settings.SimplifiedWalking = true
+	settings.BusKMH = 1
+	s, err := NewWithWalkingLoader(d, loader, settings, DefaultWalkingLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	request := analysis.Request{Targets: []analysis.Target{{Point: testEnd, Weight: 1}}, CellSizeMeters: 1000, Workers: 1}
+	first, simple := completed(t, s, request)
+	if calls != 0 || s.walking != nil || s.topology.HasWalkingNetwork() {
+		t.Fatal("simple analysis loaded OSM")
+	}
+	straight, err := simple.RoutesFrom(t.Context(), testStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	distance := geo.Distance(testStart, testEnd)
+	if math.Abs(straight[0].Optimistic.Meters-distance) > 1e-6 || straight[0].Optimistic.Boardings != 0 {
+		t.Fatal("simple cost does not use straight distance")
+	}
+	for _, leg := range straight[0].Optimistic.Legs {
+		if len(leg.Geometry) != 2 {
+			t.Fatal("simple geometry is not a straight line")
+		}
+	}
+	settings.SimplifiedWalking = false
+	if _, err := s.UpdateConfig(settings); err != nil {
+		t.Fatal(err)
+	}
+	_, detailed := completed(t, s, request)
+	if calls != 1 || !s.topology.HasWalkingNetwork() {
+		t.Fatal("detailed graph was not loaded on demand")
+	}
+	if _, err := s.Status(first); err == nil {
+		t.Fatal("old result retained across mode switch")
+	}
+	route, err := detailed.RoutesFrom(t.Context(), testStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route[0].Optimistic.Meters <= distance+10 {
+		t.Fatal("detailed path lost its detour")
+	}
+	_, cached := completed(t, s, request)
+	if calls != 1 || cached.Stats().ReusedTables != 2 {
+		t.Fatal("detailed cache was not reused")
+	}
+	settings.SimplifiedWalking = true
+	if _, err := s.UpdateConfig(settings); err != nil {
+		t.Fatal(err)
+	}
+	_, again := completed(t, s, request)
+	if calls != 1 || s.walking != nil || s.topology.HasWalkingNetwork() || again.Stats().ReusedTables != 0 {
+		t.Fatal("switch to simple kept detailed data or tables")
+	}
+	settings.SimplifiedWalking = false
+	if _, err := s.UpdateConfig(settings); err != nil {
+		t.Fatal(err)
+	}
+	completed(t, s, request)
+	if calls != 2 {
+		t.Fatal("returning to OSM did not reload released index")
+	}
+}
+func TestSimplifiedWalkingNeverCallsMissingOSMLoader(t *testing.T) {
+	d, _, err := dataset.Load(strings.NewReader(testRoutes), strings.NewReader(testStops))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config.Defaults()
+	settings.SimplifiedWalking = true
+	calls := 0
+	s, err := NewWithWalkingLoader(d, func(context.Context) (*walking.Index, error) { calls++; return nil, errors.New("OSM absent") }, settings, DefaultWalkingLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	request := analysis.Request{Targets: []analysis.Target{{Point: testEnd, Weight: 1}}, CellSizeMeters: 1000}
+	completed(t, s, request)
+	if calls != 0 {
+		t.Fatal("simple mode attempted to load the graph")
+	}
+	settings.SimplifiedWalking = false
+	s.UpdateConfig(settings)
+	id, err := s.Start(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := await(t, s, id)
+	if status.State != Failed || calls != 1 || !strings.Contains(status.Error, "OSM absent") {
+		t.Fatalf("missing OSM silently fell back: %+v", status)
+	}
+}
+
+func TestSimpleModeReleasesIndexLeftByCancelledPreparation(t *testing.T) {
+	d, _, err := dataset.Load(strings.NewReader(testRoutes), strings.NewReader(testStops))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	n := &walking.Network{Bounds: geo.Bounds{Min: geo.GeoPoint{Lat: 43, Lon: 76}, Max: geo.GeoPoint{Lat: 44, Lon: 77}}, Nodes: []walking.Node{{Point: testStart}, {Point: testEnd}}, Edges: []walking.Edge{{From: 0, To: 1, WayID: 1, Meters: geo.Distance(testStart, testEnd)}}}
+	settings := config.Defaults()
+	s, err := NewWithWalkingLoader(d, func(ctx context.Context) (*walking.Index, error) {
+		index, err := walking.NewIndex(ctx, n)
+		cancel()
+		return index, err
+	}, settings, DefaultWalkingLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	request := analysis.Request{Targets: []analysis.Target{{Point: testEnd, Weight: 1}}, CellSizeMeters: 1000}
+	id, err := s.Start(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := await(t, s, id); status.State != Cancelled {
+		t.Fatal(status.State)
+	}
+	if s.walking == nil || s.topology != nil {
+		t.Fatal("test did not reach loaded-index preparation")
+	}
+	settings.SimplifiedWalking = true
+	s.UpdateConfig(settings)
+	completed(t, s, request)
+	if s.walking != nil || s.topology.HasWalkingNetwork() {
+		t.Fatal("cancelled detailed preparation kept its index in simple mode")
 	}
 }
