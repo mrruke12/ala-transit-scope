@@ -14,6 +14,8 @@ export function useTargets() {
   const choosingOrigin = computed(() => mapMode.value === 'route-origin')
   const origin = ref<desktop.Point>()
   const routeGroup = L.layerGroup()
+  const previewGroup = L.layerGroup()
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
   let originMarker: L.Marker | undefined
   let map: L.Map
   function refreshSize() {
@@ -54,6 +56,12 @@ export function useTargets() {
   watch(targets, () => { if (map) render() }, { deep: true })
   return {
     targets, area, mapError, overlay, mapMode, choosingOrigin, origin, refreshSize,
+    previewAreas(rings: [number,number][][]) {
+      if(previewTimer) clearTimeout(previewTimer)
+      previewGroup.clearLayers()
+      rings.forEach((ring,i)=>L.polygon(ring,{color:'#145cff',weight:3,fillOpacity:.2,interactive:false}).bindTooltip(String(i+1),{permanent:true,direction:'center'}).addTo(previewGroup))
+      previewTimer=setTimeout(()=>previewGroup.clearLayers(),5000)
+    },
     drawRoutes(trips: desktop.RouteComparison[], scenario: 'optimistic'|'pessimistic', visible:boolean[]) {
       drawTrips(routeGroup,trips,scenario,visible)
     },
@@ -62,6 +70,7 @@ export function useTargets() {
       map = L.map(element).setView([43.25, 76.92], 12)
       overlay.addTo(map)
       routeGroup.addTo(map)
+      previewGroup.addTo(map)
       L.tileLayer('/map-tiles/{z}/{x}/{y}.png', {
         maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       }).on('loading',()=>{mapError.value=''})
@@ -85,6 +94,6 @@ export function useTargets() {
       const b = map.getBounds()
       area.value = new desktop.Bounds({ min: {lat:b.getSouth(),lon:b.getWest()}, max:{lat:b.getNorth(),lon:b.getEast()} })
     },
-    destroy() { map?.remove() },
+    destroy() { if(previewTimer) clearTimeout(previewTimer);map?.remove() },
   }
 }

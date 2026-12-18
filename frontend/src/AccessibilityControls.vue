@@ -4,9 +4,26 @@ import { desktop } from '../wailsjs/go/models'
 import { GetAnalysisLayer } from '../wailsjs/go/desktop/Bridge'
 import { AccessibilityLayer, type Plane } from './accessibility'
 import { absoluteGradient, absoluteLegend, type ColorMode } from './accessibility-colors'
+import { ClipboardSetText } from '../wailsjs/runtime/runtime'
+import { exportAreas, compactAreas, type Ring } from './export-areas'
 
 const props = defineProps<{ result?: desktop.AnalysisResult; overlay: AccessibilityLayer; stale: boolean; mapMode: 'add-target' | 'inspect' | 'route-origin' }>()
-const emit = defineEmits<{ mode: ['add-target' | 'inspect' | 'route-origin'] }>()
+const emit = defineEmits<{ mode: ['add-target' | 'inspect' | 'route-origin']; preview: [Ring[]] }>()
+const exportMin=ref(5), exportMax=ref(15), exportGap=ref(150), exportMessage=ref('')
+const exportTolerance=ref(250), exportLimit=ref(2000)
+async function copyAreas() {
+ exportMessage.value=''
+ try {
+  const grid=props.result?.grid, plane=cached.get(String(target.value))?.[scenario.value==='optimistic'?0:1]
+  if(!grid||!plane||loading.value) throw Error('Дождитесь загрузки слоя.')
+  const rings=exportAreas(grid,plane.seconds,plane.reachable,exportMin.value,exportMax.value,exportGap.value)
+  if(!rings.length) throw Error('В этом диапазоне нет зон.')
+  const compact=compactAreas(rings,grid,exportTolerance.value,exportLimit.value)
+  if(!await ClipboardSetText(compact.text)) throw Error('Не удалось скопировать в буфер обмена.')
+  emit('preview',compact.rings)
+  exportMessage.value=`Зон: ${rings.length} · вершин: ${compact.vertices} · символов: ${compact.text.length}. Превью — 5 секунд.`
+ } catch(e) { exportMessage.value=String(e instanceof Error?e.message:e) }
+}
 const target = ref(-1)
 const scenario = ref('optimistic')
 const colorMode = ref<ColorMode>('absolute')
@@ -74,6 +91,22 @@ onBeforeUnmount(()=>{ version++; props.overlay.setData() })
 <template>
  <section v-if="result?.grid" class="panel-section accessibility-controls">
   <h2>Доступность</h2>
+  <div class="export-areas">
+   <h3>Экспорт зон</h3>
+   <div class="field-grid">
+    <label>От, мин<input v-model.number="exportMin" type="number" min="0" step="1" /></label>
+    <label>До, мин<input v-model.number="exportMax" type="number" min="0" step="1" /></label>
+   </div>
+   <label>Объединять разрывы до, м<input v-model.number="exportGap" type="number" min="0" max="3000" step="50" /></label>
+   <div class="field-grid">
+    <label>Отклонение контура, м<input v-model.number="exportTolerance" type="number" min="0" step="50" /></label>
+    <label>Лимит символов<input v-model.number="exportLimit" type="number" min="100" max="100000" step="100" /></label>
+   </div>
+   <p class="hint">Больше отклонение — меньше вершин. По умолчанию строка до 2000 символов.</p>
+   <p class="hint">До 6 крупнейших зон выбранного слоя. Сглаживание — с точностью ячейки; отверстия заполняются.</p>
+   <button class="export-button" type="button" :disabled="loading" @click="copyAreas">Копировать полигоны</button>
+   <p v-if="exportMessage" class="hint" role="status">{{exportMessage}}</p>
+  </div>
   <p v-if="stale" class="notice">Результат предыдущих параметров</p>
   <div class="map-modes" role="group" aria-label="Режим карты">
    <button type="button" :aria-pressed="mapMode === 'add-target'" @click="emit('mode','add-target')">Добавить цель</button>
@@ -94,6 +127,7 @@ onBeforeUnmount(()=>{ version++; props.overlay.setData() })
   </label>
   <label><span>Прозрачность слоя</span><input v-model.number="opacity" type="range" min="0" max="1" step=".05" /></label>
   <label class="visibility"><input v-model="visible" type="checkbox" />Показать слой</label>
+
   <p v-if="loading" aria-live="polite">Загрузка карты доступности…</p>
   <p v-if="error" role="alert">{{error}}</p>
   <template v-if="colorMode === 'absolute'">
@@ -113,6 +147,7 @@ onBeforeUnmount(()=>{ version++; props.overlay.setData() })
  </section>
 </template>
 <style>
+.export-areas{padding:14px;margin:12px 0 18px;border:1px solid #ccdccc;border-radius:10px;background:#f0f5ee}.export-areas h3{font-size:14px;margin:0 0 8px}.export-areas .export-button{width:100%;background:#2d6649;color:white;font-weight:600}.export-areas .export-button:hover:not(:disabled){background:#23543b}
 .color-legend{height:10px;border-radius:4px;background:linear-gradient(to right,rgb(45,232,65),rgb(215,232,65),rgb(215,73,65))}
 .legend-values{display:flex;justify-content:space-between;font-size:11px;margin-top:5px}
 .absolute-legend-values{position:relative;height:18px;margin-top:5px;font-size:11px}

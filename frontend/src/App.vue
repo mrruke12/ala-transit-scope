@@ -194,7 +194,7 @@ onBeforeUnmount(() => { alive=false; if(saveTimer) clearTimeout(saveTimer); clea
      </section>
     </div>
     <div v-show="activeTab === 'results'">
-     <section class="result-map"><AccessibilityControls v-if="result" :result="result" :overlay="selection.overlay" :stale="stale" :map-mode="selection.mapMode.value" @mode="selection.mapMode.value=$event" /></section>
+     <section class="result-map"><AccessibilityControls v-if="result" :result="result" :overlay="selection.overlay" :stale="stale" :map-mode="selection.mapMode.value" @mode="selection.mapMode.value=$event" @preview="selection.previewAreas" /></section>
      <RouteExplorer :result="result" :stale="stale" :origin="selection.origin.value" :map-mode="selection.mapMode.value" @choosing="value=>selection.mapMode.value=value ? 'route-origin' : 'inspect'" @display="selection.drawRoutes" />
      <p v-if="!result" class="empty-state">Рассчитайте карту, чтобы увидеть результат.</p>
     </div>
