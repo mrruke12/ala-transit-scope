@@ -7,14 +7,17 @@ import (
 
 // TableKey identifies the shortest-path inputs of one waiting scenario.
 type TableKey struct {
-	network                                                   *graph.Graph
-	target                                                    geo.GeoPoint
-	scenario                                                  graph.Scenario
-	walk, factor, bus, trolleybus, metro, access, limit, wait float64
+	network                                                             *graph.Graph
+	target                                                              geo.GeoPoint
+	scenario                                                            graph.Scenario
+	walk, factor, bus, trolleybus, metro, access, limit, wait, transfer float64
 }
 
 func (e *Engine) TableKey(target geo.GeoPoint, scenario graph.Scenario) TableKey {
 	c := e.config
+	if e.graph.HasWalkingNetwork() {
+		c.WalkingFactor = 0
+	}
 	wait := c.MinWaitSeconds
 	if scenario == graph.Pessimistic {
 		wait = c.MaxWaitSeconds
@@ -23,7 +26,7 @@ func (e *Engine) TableKey(target geo.GeoPoint, scenario graph.Scenario) TableKey
 		network: e.graph, target: target, scenario: scenario,
 		walk: c.WalkMPS, factor: c.WalkingFactor, bus: c.BusMPS,
 		trolleybus: c.TrolleybusMPS, metro: c.MetroMPS,
-		access: c.AccessRadiusMeters, limit: c.MaxTripSeconds, wait: wait,
+		transfer: c.TransferRadiusMeters, access: c.AccessRadiusMeters, limit: c.MaxTripSeconds, wait: wait,
 	}
 }
 
@@ -44,5 +47,5 @@ func (e *Engine) ReuseTable(table *Table) (*Table, bool) {
 // EstimatedBytes includes the table's entries and the router's edge weights.
 // Multiple cached tables can share one weights allocation.
 func (t *Table) EstimatedBytes() int64 {
-	return 16*int64(len(t.entries)) + 8*int64(t.engine.graph.EdgeCount())
+	return 40*int64(cap(t.labels)) + 4*int64(len(t.heads)) + 16*int64(len(t.entries)) + 8*int64(t.engine.graph.EdgeCount())
 }

@@ -11,22 +11,24 @@ import (
 	"github.com/mrruke12/ala-transit-scope/internal/geo"
 	"github.com/mrruke12/ala-transit-scope/internal/graph"
 	"github.com/mrruke12/ala-transit-scope/internal/spatial"
+	"github.com/mrruke12/ala-transit-scope/internal/walking"
 )
 
 // Engine shares immutable topology, weights and the stop index across searches.
 type Engine struct {
-	graph   *graph.Graph
-	index   *spatial.Index
-	weights *graph.Weights
-	config  config.Config
+	graph      *graph.Graph
+	index      *spatial.Index
+	weights    *graph.Weights
+	config     config.Config
+	exactStops map[geo.GeoPoint][]graph.NodeID
 }
 
 func New(g *graph.Graph, index *spatial.Index, c config.Config) (*Engine, error) {
 	if g == nil || index == nil || g.StopCount() == 0 {
 		return nil, errors.New("routing requires a nonempty graph and spatial index")
 	}
-	if !finiteNonnegative(c.AccessRadiusMeters) || !finiteNonnegative(c.MaxTripSeconds) || c.MaxTripSeconds == 0 {
-		return nil, errors.New("routing requires a finite nonnegative access radius and a finite positive trip limit")
+	if !finiteNonnegative(c.AccessRadiusMeters) || !finiteNonnegative(c.TransferRadiusMeters) || !finiteNonnegative(c.MaxTripSeconds) || c.MaxTripSeconds == 0 {
+		return nil, errors.New("routing requires finite nonnegative walking radii and a finite positive trip limit")
 	}
 	points := make([]geo.GeoPoint, g.StopCount())
 	for i := range points {
@@ -40,7 +42,16 @@ func New(g *graph.Graph, index *spatial.Index, c config.Config) (*Engine, error)
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{graph: g, index: index, weights: weights, config: c}, nil
+	e := &Engine{graph: g, index: index, weights: weights, config: c}
+	if g.HasWalkingNetwork() {
+		e.exactStops = make(map[geo.GeoPoint][]graph.NodeID)
+		for j, p := range points {
+			if g.WalkingStopAttached(graph.NodeID(j)) {
+				e.exactStops[p] = append(e.exactStops[p], graph.NodeID(j))
+			}
+		}
+	}
+	return e, nil
 }
 
 type Comparison struct {
@@ -80,13 +91,20 @@ type entry struct {
 
 // Table is an immutable destination and scenario-specific search result.
 type Table struct {
-	engine   *Engine
-	target   geo.GeoPoint
-	scenario graph.Scenario
-	entries  []entry
+	engine     *Engine
+	target     geo.GeoPoint
+	scenario   graph.Scenario
+	entries    []entry
+	labels     []walkLabel
+	heads      []int32
+	attachment graph.PointAttachment
+	snapped    bool
 }
 
 func (t *Table) TimeFromNode(node graph.NodeID) (float64, bool) {
+	if t.engine.graph.HasWalkingNetwork() {
+		return t.networkTime(node)
+	}
 	if uint64(node) >= uint64(len(t.entries)) {
 		return 0, false
 	}
@@ -108,6 +126,9 @@ func (e *Engine) BuildTable(ctx context.Context, target geo.GeoPoint, scenario g
 	}
 	if !target.Valid() {
 		return nil, errors.New("invalid trip target")
+	}
+	if e.graph.HasWalkingNetwork() {
+		return e.buildNetworkTable(ctx, target, scenario)
 	}
 	stops, err := e.index.WithinRadius(target, e.config.AccessRadiusMeters)
 	if err != nil {
@@ -175,6 +196,8 @@ type Candidate struct {
 	stop         graph.NodeID
 	accessMeters float64
 	seconds      float64
+	label        int32
+	attachment   graph.PointAttachment
 }
 
 func (c Candidate) Time() (float64, bool) {
@@ -184,9 +207,11 @@ func (c Candidate) Time() (float64, bool) {
 // Origin contains the reusable connection between a point and the physical
 // stops in its walking radius.
 type Origin struct {
-	engine *Engine
-	point  geo.GeoPoint
-	stops  []spatial.StopDistance
+	engine     *Engine
+	point      geo.GeoPoint
+	stops      []spatial.StopDistance
+	attachment graph.PointAttachment
+	snapped    bool
 }
 
 func (e *Engine) ConnectOrigin(ctx context.Context, point geo.GeoPoint) (Origin, error) {
@@ -195,6 +220,13 @@ func (e *Engine) ConnectOrigin(ctx context.Context, point geo.GeoPoint) (Origin,
 	}
 	if !point.Valid() {
 		return Origin{}, errors.New("invalid trip origin")
+	}
+	if e.graph.HasWalkingNetwork() {
+		a, err := e.attachPoint(point)
+		if err != nil && !errors.Is(err, walking.ErrNoSnap) {
+			return Origin{}, err
+		}
+		return Origin{engine: e, point: point, attachment: a, snapped: err == nil}, ctx.Err()
 	}
 	stops, err := e.index.WithinRadius(point, e.config.AccessRadiusMeters)
 	if err != nil {
@@ -226,6 +258,9 @@ func (t *Table) BestOrigin(ctx context.Context, point geo.GeoPoint) (Candidate, 
 func (t *Table) BestConnectedOrigin(origin Origin) (Candidate, error) {
 	if origin.engine != t.engine {
 		return Candidate{}, errors.New("origin connection belongs to a different routing engine")
+	}
+	if t.engine.graph.HasWalkingNetwork() {
+		return t.bestNetworkOrigin(origin), nil
 	}
 	e := t.engine
 	limit := e.config.MaxTripSeconds

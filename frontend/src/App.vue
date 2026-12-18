@@ -8,7 +8,7 @@ import AccessibilityControls from './AccessibilityControls.vue'
 import { useTargets } from './targets'
 
 const selection = useTargets()
-const { targets, area } = selection
+const { targets, area, mapError } = selection
 const mapElement = ref<HTMLElement>()
 const config = ref<desktop.Config>()
 const status = ref<desktop.JobStatus>()
@@ -30,8 +30,8 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 const fields: Array<[keyof desktop.Config, string]> = [
  ['walkKmh','Пешком, км/ч'],['busKmh','Автобус, км/ч'],['trolleybusKmh','Троллейбус, км/ч'],['metroKmh','Метро, км/ч'],
  ['minWaitMinutes','Минимум ожидания, мин'],['maxWaitMinutes','Максимум ожидания, мин'],
- ['maxTripMinutes','Предел поездки, мин'],['transferRadiusMeters','Радиус пересадки, м'],['accessRadiusMeters','Подход, м'],
- ['cellSizeMeters','Ячейка, м'],['walkingFactor','Коэффициент ходьбы'],['workers','Workers (0 — Auto)'],['maxCells','Лимит ячеек (0 — Auto)'],
+ ['maxTripMinutes','Предел поездки, мин'],['transferRadiusMeters','Пешая пересадка, м'],['accessRadiusMeters','Подход и выход, м'],
+ ['cellSizeMeters','Ячейка, м'],['workers','Workers (0 — Auto)'],['maxCells','Лимит ячеек (0 — Auto)'],
 ]
 watch([targets,config,area], () => { revision.value++ }, {deep:true, flush:'sync'})
 watch(config, value => {
@@ -181,7 +181,8 @@ onBeforeUnmount(() => { alive=false; if(saveTimer) clearTimeout(saveTimer); clea
      <button v-else class="primary" form="analysis-form" type="submit" :disabled="!config || !targets.length">Рассчитать доступность</button>
      <button class="secondary" type="button" :disabled="running" @click="reset">Сбросить</button>
     </div>
-    <p class="footnote">Пешие участки рассчитаны приближённо.</p>
+    <p v-if="mapError" role="alert">{{mapError}}</p>
+    <p class="footnote">Пешие участки рассчитаны по сети OpenStreetMap. Внутри здания путь до выхода приближённый.</p>
    </footer>
   </aside>
   <div ref="mapElement" class="map" aria-label="Карта Алматы"></div>

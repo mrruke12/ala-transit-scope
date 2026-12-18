@@ -17,6 +17,7 @@ import (
 	"github.com/mrruke12/ala-transit-scope/internal/graph"
 	"github.com/mrruke12/ala-transit-scope/internal/routing"
 	"github.com/mrruke12/ala-transit-scope/internal/spatial"
+	"github.com/mrruke12/ala-transit-scope/internal/walking"
 )
 
 var (
@@ -99,6 +100,7 @@ type Service struct {
 	routeReaders int
 
 	// The active job owns topology and cache. Close joins it before clearing them.
+	walking  *walking.Index
 	topology *graph.Graph
 	cache    *analysis.Cache
 }
@@ -362,6 +364,7 @@ func (s *Service) finishCloseLocked() {
 		return
 	}
 	clear(s.jobs)
+	s.walking = nil
 	s.topology, s.cache = nil, nil
 	s.snapshot, s.index = nil, nil
 	close(s.closedDone)
@@ -401,7 +404,7 @@ func (s *Service) run(ctx context.Context, j *job, c config.Config, request anal
 }
 
 func (s *Service) execute(ctx context.Context, j *job, c config.Config, request analysis.Request) (*analysis.Result, int64, error) {
-	if s.topology == nil || s.topology.TransferRadiusMeters() != c.TransferRadiusMeters {
+	if s.topology == nil || s.walking == nil && s.topology.TransferRadiusMeters() != c.TransferRadiusMeters {
 		budget := s.limits.MemoryBytes - s.limits.CacheBytes
 		// Allow for graph storage and its temporary builders before analysis can
 		// perform a more precise estimate from actual node and edge counts.
@@ -414,9 +417,22 @@ func (s *Service) execute(ctx context.Context, j *job, c config.Config, request 
 		}
 		// Retained results keep their own topology and remain usable.
 		s.topology, s.cache = nil, analysis.NewCache(s.limits.CacheBytes)
-		g, err := graph.BuildContext(ctx, s.snapshot, s.index, c.TransferRadiusMeters, int(maxEdges))
+		radius := c.TransferRadiusMeters
+		if s.walking != nil {
+			radius = 0
+		}
+		g, err := graph.BuildContext(ctx, s.snapshot, s.index, radius, int(maxEdges))
 		if err != nil {
 			return nil, 0, err
+		}
+		if s.walking != nil {
+			g, err = g.WithWalkingNetwork(ctx, s.walking, 50)
+			if err != nil {
+				return nil, 0, err
+			}
+			if g.EdgeCount() > s.limits.MaxGraphEdges {
+				return nil, 0, ErrBudget
+			}
 		}
 		s.topology = g
 	}
@@ -440,6 +456,11 @@ func (s *Service) execute(ctx context.Context, j *job, c config.Config, request 
 	retained := plan.SurfaceBytes() + int64(plan.TableCount())*nodes*16 + nodes*128 + edges*72
 	searchScratch := int64(plan.SearchWorkers()) * (64*edges + 16*nodes)
 	gridScratch := int64(plan.GridWorkers()) * int64(s.topology.StopCount()) * 64
+	if s.walking != nil {
+		labelBudget := int64(router.MaxSearchLabels())
+		retained = plan.SurfaceBytes() + int64(plan.TableCount())*(80*labelBudget+4*nodes) + nodes*192 + edges*96
+		searchScratch = int64(plan.SearchWorkers()) * (32*labelBudget + nodes*8)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -493,4 +514,24 @@ func (s *Service) progress(j *job, progress analysis.Progress) {
 		j.status.Fraction = max(j.status.Fraction, base+span*float64(progress.Done)/float64(progress.Total))
 	}
 	j.lastUpdate = now
+}
+
+// DefaultWalkingLimits is a conservative admission budget, not an allocation.
+func DefaultWalkingLimits() Limits {
+	l := DefaultLimits()
+	l.MaxGraphEdges = 4_000_000
+	l.MemoryBytes = 3 << 30
+	l.CacheBytes = 128 << 20
+	return l
+}
+func NewWithWalking(snapshot *dataset.Dataset, index *walking.Index, settings config.UserConfig, limits Limits) (*Service, error) {
+	if index == nil {
+		return nil, errors.New("walking index is required")
+	}
+	s, err := New(snapshot, settings, limits)
+	if err != nil {
+		return nil, err
+	}
+	s.walking = index
+	return s, nil
 }

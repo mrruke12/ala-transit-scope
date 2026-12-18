@@ -1,0 +1,25 @@
+{
+  "Total": "5.8116427s",
+  "Measurements": [
+    {
+      "Scenario": 0,
+      "Seconds": 1355.6014972113953,
+      "Reachable": true,
+      "Labels": 841651,
+      "TableBytes": 53235936,
+      "SearchTime": "321.7955ms",
+      "WalkMeters": 432.6667004463518,
+      "Boardings": 2
+    },
+    {
+      "Scenario": 1,
+      "Seconds": 2479.0415264260178,
+      "Reachable": true,
+      "Labels": 907760,
+      "TableBytes": 61919456,
+      "SearchTime": "398.2ms",
+      "WalkMeters": 740.1314994648504,
+      "Boardings": 1
+    }
+  ]
+}

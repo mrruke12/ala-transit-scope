@@ -1,0 +1,142 @@
+{
+  "SourceSHA": "6cdf8e20ae554e693aafabbbe4551ec1170dd5d61f7252a8c1520599ba321066",
+  "EdgesByKind": [
+    18009,
+    18449,
+    18449,
+    1827330
+  ],
+  "Radius": 50,
+  "Segments": 905619,
+  "Nodes": 873280,
+  "Edges": 1882237,
+  "Stops": 4075,
+  "Attached": 4045,
+  "Unattached": 30,
+  "IncompleteObstacleAreas": 2,
+  "BlockedNodes": 7712,
+  "LoadAndIndex": "4.7319032s",
+  "Total": "5.1464229s",
+  "Missing": [
+    {
+      "StopID": 3235699,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 14408815,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 468563,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 555036,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 3688174,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 5934461,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 1455964,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 5459865,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 9371260,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 9449689,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 10421002,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 10376760,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 8784048,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 8971071,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 10167616,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 13151940,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 13153951,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 13186127,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 14436969,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 14951785,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 4261309,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 10169627,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 1749570,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 5019456,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 20154242,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 14404793,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 14406804,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 1825988,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 18656047,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    },
+    {
+      "StopID": 4494585,
+      "Reason": "no safe pedestrian edge within snapping radius"
+    }
+  ]
+}

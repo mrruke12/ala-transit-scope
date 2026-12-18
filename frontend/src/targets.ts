@@ -8,6 +8,7 @@ import { desktop } from '../wailsjs/go/models'
 export function useTargets() {
   const targets = ref<desktop.Target[]>([])
   const area = ref<desktop.Bounds>()
+  const mapError=ref('')
   const overlay = new AccessibilityLayer()
   const selecting = ref(true)
   const choosingOrigin = ref(false)
@@ -46,7 +47,7 @@ export function useTargets() {
   watch(choosingOrigin, value => { if(value) selecting.value=false; overlay.setInspecting(!value && !selecting.value) })
   watch(targets, () => { if (map) render() }, { deep: true })
   return {
-    targets, area, overlay, selecting, choosingOrigin, origin,
+    targets, area, mapError, overlay, selecting, choosingOrigin, origin,
     drawRoutes(trips: desktop.RouteComparison[], scenario: 'optimistic'|'pessimistic', visible:boolean[]) {
       drawTrips(routeGroup,trips,scenario,visible)
     },
@@ -55,9 +56,10 @@ export function useTargets() {
       map = L.map(element).setView([43.25, 76.92], 12)
       overlay.addTo(map)
       routeGroup.addTo(map)
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      }).addTo(map)
+      L.tileLayer('/map-tiles/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      }).on('loading',()=>{mapError.value=''})
+        .on('tileerror',()=>{mapError.value='Не удалось загрузить подложку карты.'}).addTo(map)
       map.on('click', e => {
         if (choosingOrigin.value) {
           setOrigin(new desktop.Point({lat:e.latlng.lat,lon:e.latlng.lng}))

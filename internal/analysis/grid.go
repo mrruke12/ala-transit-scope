@@ -10,7 +10,7 @@ import (
 )
 
 // MaxGridCells bounds per-analysis allocation before any result arrays are built.
-const MaxGridCells = 1_000_000
+const MaxGridCells = 1_300_000
 
 type Grid struct {
 	projection geo.Projection

@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$files = @('routes.json', 'stops.json')
+$files = @('routes.json', 'stops.json', 'almaty.walk.bin')
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
         throw "Missing source dataset file: $file"
@@ -12,6 +12,8 @@ if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch '\bv?2\.17\.3\b') {
     throw 'This project requires Wails CLI 2.17.3'
 }
 $buildArgs = @('build', '-platform', 'windows/amd64', '-webview2', 'error', '-trimpath')
+$previousCgo = $env:CGO_ENABLED
+$env:CGO_ENABLED = '0'
 Push-Location -LiteralPath $root
 try {
     & $wails @buildArgs
@@ -25,5 +27,6 @@ try {
     Write-Output (Join-Path $out 'almaty-transit-scope.exe')
 }
 finally {
+    $env:CGO_ENABLED = $previousCgo
     Pop-Location
 }

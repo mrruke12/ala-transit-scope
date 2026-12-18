@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,21 +11,13 @@ import (
 	"strings"
 
 	"github.com/mrruke12/ala-transit-scope/internal/dataset"
+	"github.com/mrruke12/ala-transit-scope/internal/walking"
 )
 
 // An explicit directory takes precedence. Packaged apps use the executable's
 // sidecars and development can use the project working directory.
 func loadDataset(directory string) (*dataset.Dataset, []dataset.Diagnostic, error) {
-	dirs := []string{directory}
-	if directory == "" {
-		dirs = nil
-		if exe, err := os.Executable(); err == nil {
-			dirs = append(dirs, filepath.Dir(exe))
-		}
-		if cwd, err := os.Getwd(); err == nil && !slices.Contains(dirs, cwd) {
-			dirs = append(dirs, cwd)
-		}
-	}
+	dirs := dataDirectories(directory)
 	for _, dir := range dirs {
 		routesPath, stopsPath := filepath.Join(dir, "routes.json"), filepath.Join(dir, "stops.json")
 		_, routeErr := os.Stat(routesPath)
@@ -72,4 +65,34 @@ func datasetMetadata(d *dataset.Dataset, diagnostics []dataset.Diagnostic) Metad
 		m.Diagnostics = append(m.Diagnostics, Diagnostic{Code: code, Count: counts[code]})
 	}
 	return m
+}
+
+func dataDirectories(directory string) []string {
+	dirs := []string{directory}
+	if directory == "" {
+		dirs = nil
+		if exe, err := os.Executable(); err == nil {
+			dirs = append(dirs, filepath.Dir(exe))
+		}
+		if cwd, err := os.Getwd(); err == nil && !slices.Contains(dirs, cwd) {
+			dirs = append(dirs, cwd)
+		}
+	}
+	return dirs
+}
+
+func loadWalking(ctx context.Context, directory string) (*walking.Index, error) {
+	for _, dir := range dataDirectories(directory) {
+		_, r := os.Stat(filepath.Join(dir, "routes.json"))
+		_, s := os.Stat(filepath.Join(dir, "stops.json"))
+		if errors.Is(r, fs.ErrNotExist) && errors.Is(s, fs.ErrNotExist) {
+			continue
+		}
+		n, err := walking.Load(filepath.Join(dir, "almaty.walk.bin"))
+		if err != nil {
+			return nil, fmt.Errorf("load almaty.walk.bin (run cmd/osm-preprocess): %w", err)
+		}
+		return walking.NewIndex(ctx, n)
+	}
+	return nil, errors.New("walking graph must accompany the transport dataset")
 }

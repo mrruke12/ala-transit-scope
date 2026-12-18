@@ -72,8 +72,15 @@ func (s *Session) Startup(runtimeCtx context.Context) {
 			b.mu.Unlock()
 			return
 		}
-		limits := application.DefaultLimits()
-		svc, err := application.New(d, config.Defaults(), limits)
+		walkIndex, err := loadWalking(b.ctx, s.directory)
+		if err != nil {
+			b.mu.Lock()
+			b.metadata = Metadata{State: "failed", Error: err.Error()}
+			b.mu.Unlock()
+			return
+		}
+		limits := application.DefaultWalkingLimits()
+		svc, err := application.NewWithWalking(d, walkIndex, config.Defaults(), limits)
 		if err != nil {
 			b.mu.Lock()
 			b.metadata = Metadata{State: "failed", Error: err.Error()}

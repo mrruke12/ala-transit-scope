@@ -1,8 +1,11 @@
+# source files
+*.osm.pbf
 routes.json
 stops.json
 
-.env
-
+# dist files
 /frontend/node_modules/
 /frontend/dist/
 /build/
+
+almaty.walk.bin

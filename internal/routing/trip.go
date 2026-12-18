@@ -60,7 +60,11 @@ func (t *Table) RestoreRoute(ctx context.Context, c Candidate) (Trip, error) {
 	if !trip.Reachable {
 		return trip, nil
 	}
-	if c.mode == directWalk {
+	if t.engine.graph.HasWalkingNetwork() {
+		if err := t.restoreNetwork(ctx, &trip, c); err != nil {
+			return Trip{}, err
+		}
+	} else if c.mode == directWalk {
 		trip.addWalk(t.engine.config, c.origin, t.target, nil, nil, c.accessMeters, trip.TotalSeconds)
 	} else if err := t.restoreViaStop(ctx, &trip, c); err != nil {
 		return Trip{}, err
@@ -124,9 +128,24 @@ func (t *Table) addEdge(trip *Trip, id graph.EdgeID, edge graph.Edge) error {
 		trip.WaitSeconds += seconds
 		trip.Boardings++
 	case graph.Walk:
-		from, _ := g.StopNode(edge.From)
-		to, _ := g.StopNode(edge.To)
-		trip.addWalk(t.engine.config, from.Point, to.Point, &from, &to, edge.Meters, seconds)
+		if g.HasWalkingNetwork() {
+			points, err := g.EdgeGeometry(id)
+			if err != nil {
+				return err
+			}
+			var a, b *graph.StopNode
+			if v, ok := g.StopNode(edge.From); ok {
+				a = &v
+			}
+			if v, ok := g.StopNode(edge.To); ok {
+				b = &v
+			}
+			trip.addMeasuredWalk(points, a, b, edge.Meters, seconds)
+		} else {
+			from, _ := g.StopNode(edge.From)
+			to, _ := g.StopNode(edge.To)
+			trip.addWalk(t.engine.config, from.Point, to.Point, &from, &to, edge.Meters, seconds)
+		}
 	case graph.Ride:
 		points, err := g.EdgeGeometry(id)
 		if err != nil {

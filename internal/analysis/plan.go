@@ -41,7 +41,11 @@ func (e *Engine) Prepare(request Request) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{e.router, grid, targets, a, request.Workers}, nil
+	workers := request.Workers
+	if e.router.HasWalkingNetwork() && workers == 0 {
+		workers = 2
+	}
+	return &Plan{e.router, grid, targets, a, workers}, nil
 }
 
 func (p *Plan) Grid() Grid          { return p.grid }
@@ -95,6 +99,12 @@ func (p *Plan) Run(ctx context.Context, cache *Cache, report func(Progress)) (*R
 			var err error
 			table, err = p.router.BuildTable(ctx, p.targets[i].Point, scenario)
 			if err != nil {
+				if errors.Is(err, routing.ErrTargetUnsnapped) {
+					if name := p.targets[i].Name; name != "" {
+						return fmt.Errorf("Цель %d «%s»: %w", i+1, name, err)
+					}
+					return fmt.Errorf("Цель %d: %w", i+1, err)
+				}
 				return fmt.Errorf("target %d scenario %d: %w", i, scenario, err)
 			}
 			built[task] = cachedTable{key: tableKey, table: table, bytes: table.EstimatedBytes()}

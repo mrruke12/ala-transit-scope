@@ -1,15 +1,9 @@
 import * as L from 'leaflet'
 import { desktop } from '../wailsjs/go/models'
+import { cellColor, type ColorMode } from './accessibility-colors'
+export { color } from './accessibility-colors'
 
 export type Plane = { seconds: Float64Array; scores: Float32Array; reachable: Uint8Array }
-export function color(score: number, reachable: boolean): string {
-  if (!reachable) return '#87918e'
-  const value = Math.max(0, Math.min(1, score))
-  return value < .5
-    ? `rgb(215,${Math.round(73 + value * 318)},65)`
-    : `rgb(${Math.round(215 - (value - .5) * 340)},232,65)`
-}
-
 export class AccessibilityLayer extends L.Layer {
   private canvas = L.DomUtil.create('canvas', 'accessibility-canvas')
   private mapView?: L.Map
@@ -19,6 +13,7 @@ export class AccessibilityLayer extends L.Layer {
   private alpha = .6
   private shown = true
   private inspecting = false
+  private colorMode: ColorMode = 'absolute'
   onAdd(map: L.Map): this {
     this.mapView = map
     this.canvas.style.pointerEvents = 'none'
@@ -38,6 +33,12 @@ export class AccessibilityLayer extends L.Layer {
     this.canvas.remove()
     this.mapView = undefined
     return this
+  }
+  setColorMode(mode: ColorMode) {
+    if (this.colorMode === mode) return
+    this.colorMode = mode
+    this.mapView?.closePopup()
+    this.schedule()
   }
   setInspecting(enabled: boolean) { this.inspecting = enabled }
   setData(grid?: desktop.Grid, plane?: Plane) {
@@ -91,7 +92,7 @@ export class AccessibilityLayer extends L.Layer {
       const bottom = map.latLngToContainerPoint([latitude(r), g.projectionOrigin.lon]).y
       for (let c = left; c < right; c++) {
         const index = r * g.width + c
-        ctx.fillStyle = color(this.plane.scores[index], !!this.plane.reachable[index])
+        ctx.fillStyle = cellColor(this.colorMode, this.plane.seconds[index], this.plane.scores[index], !!this.plane.reachable[index])
         ctx.fillRect(x[c-left], top, Math.ceil(x[c-left+1]-x[c-left]), Math.ceil(bottom-top))
       }
     }
@@ -104,7 +105,7 @@ export class AccessibilityLayer extends L.Layer {
     if(c < 0 || r < 0 || c >= g.width || r >= g.height) return
     const i = r*g.width+c
     const text = this.plane.reachable[i]
-      ? (this.plane.seconds[i]/60).toFixed(1) + ' мин · ' + (this.plane.scores[i]*100).toFixed(0) + '%'
+      ? (this.plane.seconds[i]/60).toFixed(1) + ' мин' + (this.colorMode === 'relative' ? ' · ' + (this.plane.scores[i]*100).toFixed(0) + '%' : '')
       : 'Недостижимо'
     L.popup().setLatLng(e.latlng).setContent(text).openOn(this.mapView!)
   }

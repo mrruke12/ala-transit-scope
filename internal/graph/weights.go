@@ -24,9 +24,10 @@ type Weights struct {
 }
 
 // NewWeights applies speed, walking factor, and wait settings to the existing
-// topology. A new transfer radius requires a graph built for that radius.
+// topology. Combined pedestrian edges use measured lengths without the factor.
+// A new legacy transfer radius requires a graph built for that radius.
 func (g *Graph) NewWeights(c config.Config) (*Weights, error) {
-	if c.TransferRadiusMeters != g.radius {
+	if g.walkIndex == nil && c.TransferRadiusMeters != g.radius {
 		return nil, errors.New("weights require a graph built for the configured transfer radius")
 	}
 	speeds := [3]float64{dataset.Bus: c.BusMPS, dataset.Trolleybus: c.TrolleybusMPS, dataset.Metro: c.MetroMPS}
@@ -52,7 +53,11 @@ func (g *Graph) NewWeights(c config.Config) (*Weights, error) {
 			v := g.visits[edge.From-NodeID(len(g.stops))]
 			seconds = edge.Meters / speeds[g.directions[v.direction].routeType]
 		case Walk:
-			seconds = c.WalkingSeconds(edge.Meters)
+			if g.walkIndex != nil {
+				seconds = edge.Meters / c.WalkMPS
+			} else {
+				seconds = c.WalkingSeconds(edge.Meters)
+			}
 		}
 		if !finiteNonnegative(seconds) {
 			return nil, fmt.Errorf("edge %d has a non-finite or negative duration", id)
